@@ -1,41 +1,51 @@
 # -*- coding: utf-8 -*-
-"""Команды бота: только чтение и статус. Ключей брокера здесь нет."""
+"""Команды бота: статус, экземпляры, журнал, управление с кодом."""
 from __future__ import annotations
 import json
 from pathlib import Path
 
-from app.bot import registry
+from app.bot import actions, registry
 
 ROOT = Path(__file__).resolve().parents[2]
+NL = chr(10)
 
 
 def _status_text() -> str:
     cfg = json.loads((ROOT / "config" / "app.json").read_text(encoding="utf-8"))
-    return (f"trade-portable v{cfg['version']} · режим paper · "
-            f"порт UI {cfg['ports']['ui']}")
+    return f"trade-portable v{cfg['version']} · режим paper · порт UI {cfg['ports']['ui']}"
 
 
-HELP = ("Команды:\n/status — версия и режим\n/instances — экземпляры\n"
-        "/journal — журнал решений\n/help — справка")
+HELP = NL.join(["Команды:", "/status — версия и режим", "/instances — экземпляры",
+                "/journal — журнал решений", "/delete, /wipe, /update, /patch — управление",
+                "/help — справка"])
 
 
-def handle(update: dict) -> str | None:
+def handle(update: dict, root: Path | None = None) -> str | None:
+    base = Path(root or ROOT)
     msg = update.get("message") or {}
     text = (msg.get("text") or "").strip()
     if not text:
         return None
-    cmd = text.split()[0].split("@")[0].lower()
+    parts = text.split()
+    cmd = parts[0].split("@")[0].lower()
     if cmd in ("/start", "/help"):
         return HELP
     if cmd == "/status":
         return _status_text()
     if cmd == "/instances":
-        return registry.list_text()
+        return registry.list_text(base / "data" / "instances.json")
+    if cmd in ("/delete", "/wipe", "/update", "/patch"):
+        kind = cmd[1:]
+        if len(parts) == 1:
+            return actions.preview(base, kind)
+        if len(parts) >= 3 and parts[1] == "confirm":
+            return actions.confirm(base, parts[2])["text"]
+        req = actions.request(base, kind)
+        return req["text"] + NL + "подтвердить: " + cmd + " confirm " + req["code"]
     if cmd == "/journal":
-        state = ROOT / "data" / "state.json"
+        state = base / "data" / "state.json"
         if not state.exists():
             return "Журнал пуст."
-        data = json.loads(state.read_text(encoding="utf-8"))
-        rows = data.get("journal", [])
+        rows = json.loads(state.read_text(encoding="utf-8")).get("journal", [])
         return f"Записей в журнале: {len(rows)}" if rows else "Журнал пуст."
     return None
