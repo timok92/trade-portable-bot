@@ -20,7 +20,7 @@ REQUIRED_DIRS = [
 ]
 REQUIRED_FILES = [
     "README.md", ".gitignore", "START.bat",
-    "config/app.yaml", "config/profiles.yaml",
+    "config/app.json", "config/profiles.json",
     "tools/probe_env.py", "tools/verify_skeleton.py", "tools/registry.py",
     "docs/skills/registry.yaml", "keys/README.md",
 ]

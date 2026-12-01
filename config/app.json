@@ -1,0 +1,15 @@
+{
+  "project": "trade-portable",
+  "version": "0.2.0",
+  "platform": "windows-x64",
+  "ports": {"brain": 8790, "ui": 8791},
+  "tickers": ["SBER", "GAZP", "MTSS", "LKOH", "MGNT"],
+  "brain": {"model": "models/t-lite-it-2.1-q4_k_m.gguf", "ctx": 8192, "kv": "f16"},
+  "limits": {"daily_stop_pct": 3.0, "max_position_pct": 10.0, "max_risk_per_trade_pct": 1.0,
+             "max_trades_per_day": 3, "portfolio_heat_pct": 5.0, "rr_min": 1.5, "rr_strict": 2.0,
+             "min_confidence": 0.55, "max_total_drawdown_r": 10.0},
+  "security": {"alert_at": 5, "on_7_original": "block", "on_7_copy": "wipe", "recovery_code": false},
+  "copy": {"auto_register": true, "source_download": "download", "data_on_copy": "empty"},
+  "updates": {"channel": "stable", "max_deltas": 5, "canary_minutes": 60, "auto_rollback_starts": 2},
+  "paths": {"data": "data", "logs": "logs", "keys": "keys", "models": "models"}
+}

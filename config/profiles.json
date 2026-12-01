@@ -1,0 +1,5 @@
+{
+  "calm": {"daily_stop_pct": 3.0, "max_risk_per_trade_pct": 1.0, "max_position_pct": 10.0,
+           "max_trades_per_day": 3, "rr_min": 1.5, "portfolio_heat_pct": 5.0},
+  "aggressive": {"daily_stop_pct": 5.0, "max_risk_per_trade_pct": 1.5, "max_position_pct": 15.0,
+                 "max_trades_per_day": 10, "rr_min":
