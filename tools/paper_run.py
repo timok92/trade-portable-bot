@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Paper: Donchian 20, стоп 1.5 ATR, цель 3 ATR. p берётся из истории (walk-forward)."""
+"""Paper: два сетапа на одном конвейере. p — из истории (walk-forward + Laplace)."""
 from __future__ import annotations
 import sys
 from pathlib import Path
@@ -10,12 +10,13 @@ sys.path.insert(0, str(ROOT))
 from app.data.loader import fetch_candles            # noqa: E402
 from app.data.contract import enforce                 # noqa: E402
 from app.data import store                            # noqa: E402
-from app.features.indicators import atr, donchian     # noqa: E402
+from app.features.indicators import atr, donchian, rsi  # noqa: E402
 from app.memory.calibration import brier, ece         # noqa: E402
 
 TICKERS = ("SBER", "GAZP", "LKOH", "MTSS", "MGNT")
 START, END = "2023-12-01", "2026-11-28"
 HORIZON = 10
+SETUPS = {"breakout": (1.5, 3.0), "meanrev": (1.0, 1.5)}
 
 
 def load(tickers=TICKERS):
@@ -23,7 +24,7 @@ def load(tickers=TICKERS):
     for t in tickers:
         rows += enforce(fetch_candles(t, START, END), t)
     store.write(rows)
-    by: dict[str, list] = {}
+    by = {}
     for r in rows:
         by.setdefault(r["ticker"], []).append(r)
     for k in by:
@@ -31,31 +32,38 @@ def load(tickers=TICKERS):
     return by
 
 
-def simulate(by, horizon=HORIZON, protections=False):
-    """Стоп/цель внутри горизонта; protections: 3 стопа за 50 баров -> пауза 20, кулдаун 1 бар."""
+def signal(bars, i, setup, rsi_vals):
+    ch = donchian(bars, i, 20)
+    if not ch:
+        return False
+    upper, lower = ch
+    if setup == "breakout":
+        return bars[i]["close"] > upper
+    return bars[i]["close"] < lower and (rsi_vals[i] or 100) < 30
+
+
+def simulate(by, setup="breakout", horizon=HORIZON, protections=False):
+    stop_mult, target_mult = SETUPS[setup]
     out = []
     for ticker, bars in by.items():
+        closes = [b["close"] for b in bars]
+        rsi_vals = rsi(closes, 14)
         stopouts, cooldown, paused_until = [], -1, -1
         for i in range(60, len(bars) - horizon - 1):
             if protections:
                 if i < cooldown:
                     continue
                 if len([s for s in stopouts if s >= i - 50]) >= 3:
-                    paused_until = i + 20
-                    stopouts = []
+                    paused_until, stopouts = i + 20, []
                 if i < paused_until:
                     continue
-            ch = donchian(bars, i, 20)
-            if not ch:
-                continue
-            upper, _ = ch
-            if bars[i]["close"] <= upper:
+            if not signal(bars, i, setup, rsi_vals):
                 continue
             a = atr(bars, i, 14)
             if a <= 0:
                 continue
             entry = bars[i]["close"]
-            stop, target = entry - 1.5 * a, entry + 3 * a
+            stop, target = entry - stop_mult * a, entry + target_mult * a
             outcome, exit_i = 0, i + horizon
             for j in range(i + 1, i + horizon + 1):
                 if bars[j]["low"] <= stop:
@@ -79,15 +87,25 @@ def walk_forward_calibration(evs, split=0.6):
     if not train or not test:
         return {"error": "мало событий"}
     hits = sum(e["outcome"] for e in train)
-    p = round((hits + 1) / (len(train) + 2), 4)  # Laplace: не допускаем p=0
+    p = round((hits + 1) / (len(train) + 2), 4)
     pairs = [(p, e["outcome"]) for e in test]
+    hit = sum(y for _, y in pairs) / len(pairs)
     return {"n_train": len(train), "n_test": len(test), "p_train": p,
-            "hit_test": round(sum(y for _, y in pairs) / len(pairs), 3) if pairs else None,
-            "brier": brier(pairs), "ece": ece(pairs)}
+            "hit_test": round(hit, 3), "brier": brier(pairs), "ece": ece(pairs)}
+
+
+def expectancy(hit, rr, cost_r=0.10):
+    """Ожидание в R за сделку: hit*rr - (1-hit) - издержки (0.10R ≈ 0,2 % при стопе 2 %)."""
+    return round(hit * rr - (1 - hit) - cost_r, 3)
 
 
 if __name__ == "__main__":
     by = load()
-    for name, prot in (("без защит", False), ("с защитами", True)):
-        evs = simulate(by, protections=prot)
-        print(name, "событий:", len(evs), walk_forward_calibration(evs))
+    for setup in SETUPS:
+        for name, prot in (("без защит", False), ("с защитами", True)):
+            evs = simulate(by, setup=setup, protections=prot)
+            res = walk_forward_calibration(evs)
+            rr = SETUPS[setup][1] / SETUPS[setup][0]
+            res["rr"] = round(rr, 2)
+            res["expectancy_R"] = expectancy(res.get("hit_test", 0), rr)
+            print(setup, name, "событий:", len(evs), res)
