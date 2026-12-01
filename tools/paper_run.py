@@ -13,8 +13,8 @@ from app.data import store                            # noqa: E402
 from app.features.indicators import atr, donchian     # noqa: E402
 from app.memory.calibration import brier, ece         # noqa: E402
 
-TICKERS = ("SBER", "GAZP")
-START, END = "2024-12-01", "2026-11-28"
+TICKERS = ("SBER", "GAZP", "LKOH", "MTSS", "MGNT")
+START, END = "2023-12-01", "2026-11-28"
 HORIZON = 10
 
 
