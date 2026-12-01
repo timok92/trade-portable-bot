@@ -53,6 +53,13 @@ def test_ai_command_returns_answer_or_offline_text(monkeypatch, tmp_path):
     assert "START_BRAIN" in handle(upd(8, "/ai что нового?"), root=tmp_path)
 
 
+def test_protections_and_lines_commands():
+    assert "отчёт" in handle(upd(9, "/protections"))
+    text = handle(upd(10, "/lines"))
+    assert "в базе" in text and "маржа" in text
+    assert "объяснять нечего" in handle(upd(11, "/why")) or "исход" in handle(upd(12, "/why"))
+
+
 def test_registry_dedup(tmp_path):
     path = tmp_path / "instances.json"
     registry.register("i1", "1.0", "local", path=path)

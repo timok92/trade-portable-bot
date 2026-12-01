@@ -25,6 +25,20 @@ def test_news_fresh_when_just_fetched(monkeypatch):
     assert wd.news_stale() is False
 
 
+def test_weekly_due_by_mtime(tmp_path):
+    fresh = tmp_path / "p.json"
+    fresh.write_text("{}", encoding="utf-8")
+    assert wd.weekly_due(7, fresh) is False
+    old = tmp_path / "old.json"
+    old.write_text("{}", encoding="utf-8")
+    import os
+    import time as _t
+    past = _t.time() - 8 * 86400
+    os.utime(old, (past, past))
+    assert wd.weekly_due(7, old) is True
+    assert wd.weekly_due(7, tmp_path / "missing.json") is True
+
+
 def test_check_once_reports_bot_and_ui():
     events = wd.check_once(fix=False)
     text = " · ".join(events)

@@ -79,6 +79,14 @@ def news_stale(hours: float = 12.0) -> bool:
     return (now - stamp).total_seconds() / 3600.0 >= hours
 
 
+def weekly_due(days: float = 7.0, path: Path | None = None) -> bool:
+    """Отчёт защит/A/B старше недели — пора прогнать снова."""
+    target = path or (ROOT / "data" / "protections.json")
+    if not target.exists():
+        return True
+    return (time.time() - target.stat().st_mtime) > days * 86400
+
+
 def check_once(fix: bool = True) -> list[str]:
     """Возвращает список событий. fix=False — только диагностика (для панели/тестов)."""
     LOGS.mkdir(parents=True, exist_ok=True)
@@ -103,6 +111,12 @@ def check_once(fix: bool = True) -> list[str]:
             events.append("новости: ждём следующей попытки (час не прошёл)")
     elif news_stale():
         events.append("новости: устарели")
+
+    if weekly_due() and fix:
+        pid = _spawn(["tools/weekly.py"], "weekly.out")
+        events.append(f"недельный прогон: запущен (pid {pid})")
+    elif weekly_due():
+        events.append("недельный прогон: пора")
 
     cfg = _cfg()
     brain_port = int(cfg["ports"]["brain"])

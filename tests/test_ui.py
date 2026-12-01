@@ -5,10 +5,11 @@ import urllib.request
 from app.ui import server as ui
 from app.ui.server import (page, page_ai, page_backtest, page_bets, page_control,
                            page_dashboard, page_duel, page_journal, page_positions,
-                           page_protections, page_risk, page_strategies, serve, status)
+                           page_protections, page_risk, page_strategies, page_why,
+                           page_dom, serve, status)
 
 PAGES = ("/", "/positions", "/journal", "/backtest", "/strategies",
-         "/protections", "/control", "/risk", "/ai", "/duel", "/bets")
+         "/protections", "/control", "/risk", "/dom", "/ai", "/duel", "/bets")
 
 
 def test_status_and_pages():
@@ -63,6 +64,28 @@ def test_ai_page_reports_brain_offline(monkeypatch):
     monkeypatch.setattr(brain, "ask", boom)
     html = page_ai("", "вопрос")
     assert "Мозг не ответил" in html and "START_BRAIN" in html
+
+
+def test_dom_page_renders_book(monkeypatch):
+    from app.data import depth
+    monkeypatch.setattr(depth, "fetch", lambda pair, count=8: depth.normalize(
+        pair, [(100.0, 2.0)], [(101.0, 1.0)], "test"))
+    html = page_dom()
+    assert "Спред" in html and "100.0" in html and "test" in html
+
+
+def test_dom_page_explains_unavailable(monkeypatch):
+    from app.data import depth
+
+    def boom(*a, **k):
+        raise depth.DepthError("стакан MOEX закрыт")
+
+    monkeypatch.setattr(depth, "fetch", boom)
+    assert "стакан MOEX закрыт" in page_dom()
+
+
+def test_why_page_without_trade_is_honest():
+    assert "объяснять нечего" in page_why("нет-такой", "SBER")
 
 
 def test_risk_page_is_honest_about_small_n():

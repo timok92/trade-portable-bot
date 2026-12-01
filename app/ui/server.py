@@ -18,9 +18,9 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from app.bet import journal as bets
+from app.bet import journal as bets, lines
 from app.core import killswitch
-from app.data import store
+from app.data import depth, store
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = json.loads((ROOT / "config" / "app.json").read_text(encoding="utf-8"))
@@ -101,8 +101,8 @@ def _shell(title, active, body):
     links = [("/", "Дашборд"), ("/positions", "Позиции"), ("/journal", "Журнал"),
              ("/backtest", "Бэктест"), ("/strategies", "Стратегии"),
              ("/protections", "Защиты"), ("/control", "Управление"),
-             ("/risk", "Риск"), ("/ai", "AI-панель"), ("/duel", "A/B"),
-             ("/bets", "Ставки")]
+             ("/risk", "Риск"), ("/dom", "Стакан"), ("/ai", "AI-панель"),
+             ("/duel", "A/B"), ("/bets", "Ставки")]
     nav = "".join(f'<a class="{"on" if h == active else ""}" href="{h}">{n}</a>' for h, n in links)
     return f"""<!doctype html><html lang="ru"><meta charset="utf-8">
 <title>{title} — trade-portable</title><style>{CSS}</style>
@@ -146,8 +146,41 @@ def page_positions() -> str:
 
 def page_journal() -> str:
     st = _load_state() or {}
+    rows = []
+    for row in st.get("journal", []):
+        rows.append({**row, "почему": f'<a href="/why?ts={row.get("ts", "")}'
+                                        f'&ticker={row.get("ticker", "")}">объяснить</a>'})
+    if not rows:
+        return _shell("Журнал решений", "/journal",
+                      '<div class="empty">Нет данных: журнал пуст. Это не ноль, а отсутствие записей.</div>')
     return _shell("Журнал решений", "/journal",
-                  _table(st.get("journal", []), ["ts", "ticker", "p", "outcome", "note"]))
+                  _table(rows, ["ts", "ticker", "p", "outcome", "note", "почему"]))
+
+
+def page_why(ts: str = "", ticker: str = "") -> str:
+    """Объяснение сделки мозгом — по факту из журнала, а не по «памяти» модели."""
+    st = _load_state() or {}
+    rows = [r for r in st.get("journal", [])
+            if (not ticker or r.get("ticker") == ticker) and (not ts or r.get("ts") == ts)]
+    if not rows:
+        return _shell("Объяснение сделки", "/journal",
+                      '<div class="empty">Такой сделки в журнале нет — объяснять нечего.</div>')
+    trade = rows[-1]
+    facts = ('<div class="card"><div class="k">'
+             + html.escape(str(trade.get('ts', ''))) + ' · '
+             + html.escape(str(trade.get('ticker', ''))) + '</div><div>'
+             + f"p={trade.get('p')} · исход={trade.get('outcome')} · "
+             + html.escape(str(trade.get('note', ''))) + '</div></div>')
+    from app.llm import client as brain, rag
+    try:
+        res = brain.explain(trade, st, rag.search(str(trade.get("ticker", "")), k=3))
+        facts += (f'<div class="card" style="margin-top:12px"><div class="k">мозг · '
+                  f'{res["tok_s"]} ток/с</div><div style="margin-top:8px;white-space:pre-wrap">'
+                  f'{html.escape(res["text"])}</div></div>')
+    except brain.BrainError as exc:
+        facts += (f'<div class="empty" style="margin-top:12px">Мозг не ответил: '
+                  f'{html.escape(str(exc))} — факты сделки выше, они точные.</div>')
+    return _shell("Почему так вышло", "/journal", facts)
 
 
 def page_backtest() -> str:
@@ -157,12 +190,44 @@ def page_backtest() -> str:
     return _shell("Бэктест", "/backtest", body)
 
 
+def page_dom() -> str:
+    cfg = CONFIG.get("dom") or {}
+    try:
+        book = depth.fetch(cfg.get("pair", "XBTUSD"), int(cfg.get("depth", 8)))
+    except depth.DepthError as exc:
+        return _shell("Стакан", "/dom",
+                      f'<div class="empty">{html.escape(str(exc))}.</div>')
+    kpi = f'''<div class="grid">
+<div class="card"><div class="k">Пара</div><div class="v">{book["pair"]}</div></div>
+<div class="card"><div class="k">Спред, б.п.</div><div class="v">{book["spread_bp"]}</div></div>
+<div class="card"><div class="k">Перевес объёма</div><div class="v">{depth.imbalance(book):+.2f}</div></div>
+<div class="card"><div class="k">Источник</div><div class="v">{book["source"]}</div></div></div>'''
+    asks = [{"цена": p, "объём": v} for p, v in book["asks"]][::-1]
+    bids = [{"цена": p, "объём": v} for p, v in book["bids"]]
+    body = kpi + '<div class="grid" style="margin-top:16px;grid-template-columns:1fr 1fr">'
+    body += '<div><div class="k">Аски (продавцы)</div>' + _table(asks, ["цена", "объём"]) + '</div>'
+    body += '<div><div class="k">Биды (покупатели)</div>' + _table(bids, ["цена", "объём"]) + '</div></div>'
+    body += (f'<div class="sub" style="margin-top:12px">снимок на {book["ts"]} UTC · '
+             'MOEX-стакан без подписки ALGOPACK недоступен, поэтому панель работает на крипте '
+             '(бесплатный публичный источник, без ключа).</div>')
+    return _shell("Стакан (DOM)", "/dom", body)
+
+
 def page_bets() -> str:
     st = bets.stats(ROOT / "data" / "bets.db")
     body = _table([{"n": st["n"], "settled": st["settled"], "wins": st["wins"],
                     "hit": st["hit"], "clv": st["clv_mean"], "ev": st["ev_mean"]}],
                   ["n", "settled", "wins", "hit", "clv", "ev"])
     body += '<div class="empty">Ставки — только информация: деньги не участвуют, 18+.</div>'
+    line_sum = lines.summary()
+    if line_sum["total"]:
+        body += (f'<div class="sub" style="margin-top:16px">бесплатная линия: '
+                 f'{line_sum["total"]} закрывающих коэффициентов '
+                 f'(football-data.co.uk, без ключа)</div>')
+        body += _table(lines.sample(8), ["league", "date", "match", "h", "d", "a", "book", "margin"])
+    else:
+        body += ('<div class="empty" style="margin-top:16px">Линии нет: '
+                 'python tools/lines_fetch.py — скачает бесплатный архив коэффициентов.</div>')
     return _shell("Ставки (paper)", "/bets", body)
 
 
@@ -386,9 +451,14 @@ class Handler(BaseHTTPRequestHandler):
         routes = {"/": page_dashboard, "/positions": page_positions,
                   "/journal": page_journal, "/backtest": page_backtest,
                   "/strategies": page_strategies, "/protections": page_protections,
-                  "/control": page_control, "/risk": page_risk, "/ai": page_ai,
+                  "/control": page_control, "/risk": page_risk, "/dom": page_dom,
+                  "/why": page_why, "/ai": page_ai,
                   "/duel": page_duel, "/bets": page_bets}
-        if self.path.startswith("/ai"):
+        if self.path.startswith("/why"):
+            params = parse_qs(urlparse(self.path).query)
+            body = page_why(params.get("ts", [""])[0], params.get("ticker", [""])[0]).encode()
+            ctype = "text/html; charset=utf-8"
+        elif self.path.startswith("/ai"):
             params = parse_qs(urlparse(self.path).query)
             body = page_ai(params.get("q", [""])[0], params.get("ask", [""])[0]).encode()
             ctype = "text/html; charset=utf-8"

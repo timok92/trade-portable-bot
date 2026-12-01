@@ -98,8 +98,19 @@ Paper-цикл `app/core/paper_cycle.py` + `tools/paper_cycle.py` (или `/cycl
 A/B живёт и в цикле: на закрытии каждой сделки считается альтернативный выход
 (`profile.challenger`) и пара уходит в `Duel`, состояние — в `data/state.json`.
 
+Стакан (`/dom`): бесплатный публичный источник Kraken (Binance 451, Bybit 403, MOEX ISS
+отдаёт HTML вместо данных — проверено 02.12.2026). Для акций прямо написано, что DOM
+закрыт подпиской ALGOPACK, а не нарисован пустой экран.
+
+Ставки без денег и без ключей: `app/bet/lines.py` тянет закрывающие коэффициенты
+(football-data.co.uk), с дедупом и маржой; `tools/lines_fetch.py` → 6 лиг, 6 912 строк
+(bet365 ~6 %, Pinnacle ~3,8 %). Команды `/lines`, `/protections`, `/why` в боте.
+
+Автоматика: `tools/weekly.py` (paper + A/B) запускается сторожем раз в неделю по возрасту
+`data/protections.json`, новости — по возрасту базы, мозг — по порту.
+
 Комплект с мозгом: `python tools/make_portable.py --with-model` → `dist/trade-portable`
 **5,5 ГБ** (python + pyarrow + `llama/` + GGUF); самопроверка включает живой HTTP 200 из
 комплекта. Мозг проверен запуском **из комплекта** на 8790.
 
-Тесты: 113. Коммиты — в `git log`.
+Тесты: 124. Коммиты — в `git log`.

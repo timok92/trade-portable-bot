@@ -20,6 +20,9 @@ def _status_text() -> str:
 HELP = NL.join(["Команды:", "/status — версия и режим", "/cycle — прогнать paper-цикл",
                 "/news <запрос> — поиск по базе новостей (RAG)",
                 "/ai <вопрос> — спросить локальный мозг (с цитатами из базы)",
+                "/protections — срабатывания защит + A/B",
+                "/why — объяснить последнюю сделку",
+                "/lines — линия букмекеров (бесплатный архив)",
                 "/instances — экземпляры", "/journal — журнал решений",
                 "/delete, /wipe, /update, /patch — управление", "/help — справка"])
 
@@ -111,6 +114,48 @@ def handle(update: dict, root: Path | None = None) -> str | None:
         except brain.BrainError as exc:
             return f"Мозг не ответил: {exc}. Запуск: START_BRAIN.bat"
         return f"{res['text']}{NL}({res['tok_s']} ток/с)"
+    if cmd == "/protections":
+        path = base / "data" / "protections.json"
+        if not path.exists():
+            return "Отчёта защит нет: запустите /cycle или tools/weekly.py"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        parts = [f"отчёт {data.get('ts', '')[:16]}"]
+        for setup, run in (data.get("runs") or {}).items():
+            hits = (run.get("protections") or {}).get("hits") or {}
+            parts.append(f"{setup}: стоп-серия {hits.get('StoplossGuard', 0)}, "
+                         f"кулдаун {hits.get('CooldownPeriod', 0)}, "
+                         f"убыт. пара {hits.get('LowProfitPairs', 0)} · "
+                         f"ожидание {run.get('expectancy_R')}R")
+        state = base / "data" / "state.json"
+        if state.exists():
+            duel = json.loads(state.read_text(encoding="utf-8")).get("duel_verdict") or {}
+            if duel:
+                parts.append(f"A/B в цикле: n={duel.get('n')} · {duel.get('verdict')}")
+        return NL.join(parts)
+    if cmd == "/why":
+        state = base / "data" / "state.json"
+        if not state.exists():
+            return "Журнал пуст: объяснять нечего."
+        rows = json.loads(state.read_text(encoding="utf-8")).get("journal") or []
+        if not rows:
+            return "Журнал пуст: объяснять нечего."
+        trade = rows[-1]
+        from app.llm import client as brain, rag
+        try:
+            res = brain.explain(trade, {}, rag.search(str(trade.get("ticker", "")), k=3))
+        except brain.BrainError as exc:
+            return f"Мозг не ответил: {exc}. Сделка: {trade}"
+        return f"{trade.get('ticker')} · p={trade.get('p')} · исход={trade.get('outcome')}{NL}{res['text']}"
+    if cmd == "/lines":
+        from app.bet import lines
+        st = lines.summary(base / "data" / "bets.db")
+        if not st["total"]:
+            return "Линии нет: python tools/lines_fetch.py"
+        rows = lines.sample(3, base / "data" / "bets.db")
+        head = f"в базе {st['total']} коэффициентов (бесплатный архив)"
+        body = NL.join(f"{r['date']} {r['match']} {r['h']}/{r['d']}/{r['a']} "
+                       f"({r['book']}, маржа {r['margin']:.1%})" for r in rows)
+        return head + NL + body
     if cmd == "/instances":
         return registry.list_text(base / "data" / "instances.json")
     if cmd in ("/delete", "/wipe", "/update", "/patch"):
