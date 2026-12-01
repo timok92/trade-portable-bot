@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Paper-прогон на истории ISS: Donchian 20, стоп 1.5 ATR, цель 3 ATR, горизонт N баров."""
+"""Paper: Donchian 20, стоп 1.5 ATR, цель 3 ATR. p берётся из истории (walk-forward)."""
 from __future__ import annotations
 import sys
 from pathlib import Path
@@ -11,7 +11,6 @@ from app.data.loader import fetch_candles            # noqa: E402
 from app.data.contract import enforce                 # noqa: E402
 from app.data import store                            # noqa: E402
 from app.features.indicators import atr, donchian     # noqa: E402
-from app.core.paper import PaperBroker                # noqa: E402
 from app.memory.calibration import brier, ece         # noqa: E402
 
 TICKERS = ("SBER", "GAZP")
@@ -32,33 +31,41 @@ def load(tickers=TICKERS):
     return by
 
 
-def run(by, p=0.55, horizon=HORIZON):
-    broker = PaperBroker()
+def events(by, horizon=HORIZON):
+    out = []
     for ticker, bars in by.items():
         for i in range(60, len(bars) - horizon - 1):
             ch = donchian(bars, i, 20)
             if not ch:
                 continue
             upper, _ = ch
-            if bars[i]["close"] > upper:
-                a = atr(bars, i, 14)
-                if a <= 0:
-                    continue
-                entry = bars[i]["close"]
-                broker.open(ticker, entry, entry - 1.5 * a, entry + 3 * a, f"{horizon}b", p)
-    closed = 0
-    for pos in broker.positions:
-        bars = by[pos["ticker"]]
-        idx = next((j for j, x in enumerate(bars) if x["close"] == pos["entry"]), None)
-        if idx is None or idx + horizon >= len(bars):
-            continue
-        if broker.resolve(pos, bars[idx + horizon]["close"])["status"] == "closed":
-            closed += 1
-    pairs = [(j["p"], j["outcome"]) for j in broker.journal]
-    return {"signals": len(broker.positions), "closed": closed,
-            "hit_rate": round(sum(y for _, y in pairs) / len(pairs), 3) if pairs else None,
+            if bars[i]["close"] <= upper:
+                continue
+            a = atr(bars, i, 14)
+            if a <= 0:
+                continue
+            entry = bars[i]["close"]
+            target = entry + 3 * a
+            outcome = 1 if bars[i + horizon]["close"] >= target else 0
+            out.append({"t": bars[i]["date"], "ticker": ticker, "outcome": outcome})
+    return out
+
+
+def walk_forward_calibration(evs, split=0.6):
+    evs = sorted(evs, key=lambda e: e["t"])
+    cut = int(len(evs) * split)
+    train, test = evs[:cut], evs[cut:]
+    if not train or not test:
+        return {"error": "мало событий"}
+    hits = sum(e["outcome"] for e in train)
+    p = round((hits + 1) / (len(train) + 2), 4)  # Laplace: не допускаем p=0
+    pairs = [(p, e["outcome"]) for e in test]
+    return {"n_train": len(train), "n_test": len(test), "p_train": p,
+            "hit_test": round(sum(y for _, y in pairs) / len(pairs), 3) if pairs else None,
             "brier": brier(pairs), "ece": ece(pairs)}
 
 
 if __name__ == "__main__":
-    print(run(load()))
+    evs = events(load())
+    print("событий:", len(evs))
+    print(walk_forward_calibration(evs))
