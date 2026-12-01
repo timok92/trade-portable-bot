@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from app.core import killswitch, ports        # noqa: E402
+from app.core.identity import Identity          # noqa: E402
 from app.core.log import log                   # noqa: E402
 
 CONFIG = ROOT / "config" / "app.json"
@@ -33,6 +34,7 @@ def cmd_selftest() -> int:
         ("папки на месте", all((ROOT / d).is_dir() for d in ("app", "config", "data", "logs", "models", "tests", "tools"))),
         ("порты проверяются", isinstance(ports.busy(cfg["ports"]), list)),
         ("killswitch переключается", (killswitch.stop(), killswitch.stopped(), killswitch.clear())[1]),
+        ("идентичность экземпляра", bool(Identity().ensure().get("instance_id"))),
     ]
     for name, passed in checks:
         print(f"[{'ok' if passed else 'FAIL'}] {name}")
