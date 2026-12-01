@@ -80,6 +80,8 @@ def status() -> dict:
             "positions": len(st.get("positions", [])) if st else None,
             "trades_today": (st or {}).get("trades_today") if st else None,
             "drawdown_pct": (st or {}).get("drawdown_pct") if st else None,
+            "equity": (st or {}).get("equity") if st else None,
+            "last_cycle": (st or {}).get("last_cycle") if st else None,
             "stop": killswitch.stopped(),
             "data_files": data["files"], "data_rows": data["rows"],
             "data_ts": data["last"], "checked": datetime.now(timezone.utc)
@@ -112,8 +114,11 @@ def page_dashboard() -> str:
 <div class="card"><div class="k">Позиции</div><div class="v">{_num(s['positions'])}</div></div>
 <div class="card"><div class="k">Сделок сегодня</div><div class="v">{_num(s['trades_today'])}</div></div>
 <div class="card"><div class="k">Просадка</div><div class="v">{_num(s['drawdown_pct'], '%')}</div></div>
+<div class="card"><div class="k">Капитал (paper)</div><div class="v">{_num(s['equity'])}</div></div>
 <div class="card"><div class="k">Баров данных</div><div class="v">{s['data_rows']}</div></div>
-<div class="card"><div class="k">Kill-switch</div><div class="v">{state}</div></div></div>"""
+<div class="card"><div class="k">Kill-switch</div><div class="v">{state}</div></div></div>
+<div class="sub" style="margin-top:14px">последний цикл: {s['last_cycle'] or 'ещё не запускался'}
+· считается tools/paper_cycle.py</div>"""
     if not s["journal_available"]:
         body += ('<div class="empty" style="margin-top:16px">Журнала решений ещё нет '
                  '(data/state.json отсутствует): карточки выше показывают «нет данных», а не ноль.</div>')

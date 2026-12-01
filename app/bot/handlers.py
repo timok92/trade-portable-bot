@@ -17,9 +17,23 @@ def _status_text() -> str:
     return f"trade-portable v{cfg['version']} · режим paper · порт UI {cfg['ports']['ui']}"
 
 
-HELP = NL.join(["Команды:", "/status — версия и режим", "/instances — экземпляры",
-                "/journal — журнал решений", "/delete, /wipe, /update, /patch — управление",
-                "/help — справка"])
+HELP = NL.join(["Команды:", "/status — версия и режим", "/cycle — прогнать paper-цикл",
+                "/instances — экземпляры", "/journal — журнал решений",
+                "/delete, /wipe, /update, /patch — управление", "/help — справка"])
+
+
+def _run_cycle(base: Path) -> str:
+    """Цикл гоняет отдельный интерпретатор: у бота и у конвейера могут быть разные venv."""
+    import subprocess
+    try:
+        res = subprocess.run(["python", str(base / "tools" / "paper_cycle.py")],
+                             capture_output=True, text=True, timeout=180, cwd=str(base))
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"цикл не запустился: {type(exc).__name__}"
+    lines = [ln for ln in (res.stdout or res.stderr or "").strip().splitlines() if ln]
+    if not lines:
+        return "цикл без вывода: смотрите logs/"
+    return NL.join(lines[:3])
 
 
 def _items(base: Path):
@@ -71,6 +85,8 @@ def handle(update: dict, root: Path | None = None) -> str | None:
         return HELP
     if cmd == "/status":
         return _status_text()
+    if cmd == "/cycle":
+        return _run_cycle(base)
     if cmd == "/instances":
         return registry.list_text(base / "data" / "instances.json")
     if cmd in ("/delete", "/wipe", "/update", "/patch"):

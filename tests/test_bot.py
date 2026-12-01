@@ -25,6 +25,19 @@ def test_handlers():
     assert "Экземпляр" in handle(upd(2, "/instances"))
     assert "Команды" in handle(upd(3, "/start"))
     assert handle(upd(4, "привет")) is None
+    assert "/cycle" in handle(upd(5, "/help"))
+
+
+def test_cycle_command_is_wired(monkeypatch, tmp_path):
+    """Команда не должна молча глотать сбой: ответ есть всегда."""
+    import app.bot.handlers as h
+
+    class Res:
+        stdout = "цикл: открыто 0 · закрыто 0"
+        stderr = ""
+
+    monkeypatch.setattr("subprocess.run", lambda *a, **k: Res())
+    assert "цикл" in h.handle(upd(6, "/cycle"), root=tmp_path)
 
 
 def test_registry_dedup(tmp_path):

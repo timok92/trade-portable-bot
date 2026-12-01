@@ -72,12 +72,17 @@ class Protections:
                 self.stops = {k: [] for k in self.stops}
                 self.fired["StoplossGuard"] += 1
                 fired.append("StoplossGuard")
-        self.cooldown_until[ticker] = step + int(self.p["cooldown_bars"])
+        self.cooldown_until[ticker] = step          # шаг выхода; окно считается в allow()
         if (self.trades[ticker] >= int(self.p["low_profit_min_trades"])
                 and self.pnl_pct[ticker] < float(self.p["low_profit_pct"])):
             self.locked[ticker] = "LowProfitPairs"
             fired.append("LowProfitPairs")
         return fired
+
+    def _cooling(self, ticker: str, step: int) -> bool:
+        """CooldownPeriod: блокируются `cooldown_bars` баров СРАЗУ после выхода."""
+        exit_step = self.cooldown_until.get(ticker)
+        return exit_step is not None and step - exit_step <= int(self.p["cooldown_bars"])
 
     def _pause(self, step: int, reason: str, key: str) -> None:
         """Продлевает паузу и запоминает её причину: вердикт должен называть виновника."""
@@ -97,7 +102,7 @@ class Protections:
         if ticker in self.locked:
             self.hits["LowProfitPairs"] += 1
             return False, "LowProfitPairs"
-        if step < self.cooldown_until.get(ticker, -1):
+        if self._cooling(ticker, step):
             self.hits["CooldownPeriod"] += 1
             return False, "CooldownPeriod"
         return True, ""
@@ -105,11 +110,32 @@ class Protections:
     def snapshot(self, step: int, ticker: str | None = None) -> dict:
         """Поля для risk.evaluate: он остаётся единственной точкой вердикта."""
         return {"stops_in_window": self.stops_in_window(step, ticker),
-                "cooldown": bool(ticker) and step < self.cooldown_until.get(ticker, -1),
+                "cooldown": bool(ticker) and self._cooling(ticker, step),
                 "pair_locked": bool(ticker) and ticker in self.locked,
                 "protections_paused": any(step < self.paused.get(k, -1)
                                           for k in (ticker or "", "")),
                 "drawdown_pct": round(self.drawdown_pct(), 3)}
+
+    # --- сохранение состояния (между циклами live/paper) --------------------
+    def to_dict(self) -> dict:
+        return {"p": self.p, "stops": self.stops, "cooldown_until": self.cooldown_until,
+                "locked": self.locked, "paused": self.paused,
+                "pause_reason": self.pause_reason, "equity": self.equity,
+                "equity_peak": self.equity_peak, "pnl_pct": self.pnl_pct,
+                "trades": self.trades, "hits": self.hits, "fired": self.fired}
+
+    @classmethod
+    def from_dict(cls, data: dict | None) -> "Protections":
+        guard = cls()
+        if not data:
+            return guard
+        guard.p.update(data.get("p") or {})
+        for field in ("stops", "cooldown_until", "locked", "paused", "pause_reason",
+                      "pnl_pct", "trades", "hits", "fired"):
+            setattr(guard, field, dict(data.get(field) or {}))
+        guard.equity = float(data.get("equity") or 0.0)
+        guard.equity_peak = float(data.get("equity_peak") or 0.0)
+        return guard
 
     def report(self) -> dict:
         return {"trades": sum(self.trades.values()), "hits": dict(self.hits),

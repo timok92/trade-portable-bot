@@ -33,6 +33,18 @@ class PaperBroker:
         self.journal.append(rec)
         return {"status": "closed", "outcome": outcome, "id": pos["id"]}
 
+    def to_dict(self) -> dict:
+        return {"positions": self.positions, "journal": self.journal, "seq": self.seq}
+
+    @classmethod
+    def from_dict(cls, data: dict | None) -> "PaperBroker":
+        broker = cls()
+        if data:
+            broker.positions = list(data.get("positions") or [])
+            broker.journal = list(data.get("journal") or [])
+            broker.seq = int(data.get("seq") or 0)
+        return broker
+
     def resolve_all(self, price_fn) -> dict:
         closed = waited = 0
         for pos in self.positions:

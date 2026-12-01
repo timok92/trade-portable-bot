@@ -8,6 +8,7 @@
   "limits": {"daily_stop_pct": 3.0, "max_position_pct": 10.0, "max_risk_per_trade_pct": 1.0,
              "max_trades_per_day": 3, "portfolio_heat_pct": 5.0, "rr_min": 1.5, "rr_strict": 2.0,
              "min_confidence": 0.55, "max_total_drawdown_r": 10.0},
+  "paper": {"deposit": 100000, "cycles_per_day": 1, "profile": "calm"},
   "security": {"alert_at": 5, "on_7_original": "block", "on_7_copy": "wipe", "recovery_code": false},
   "copy": {"auto_register": true, "source_download": "download", "data_on_copy": "empty"},
   "updates": {"channel": "stable", "max_deltas": 5, "canary_minutes": 60, "auto_rollback_starts": 2},
