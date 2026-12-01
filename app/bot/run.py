@@ -52,8 +52,25 @@ class BotRunner:
         return len(updates)
 
 
-def main() -> int:
+def main(argv=None) -> int:
+    import argparse
     import os
+    ap = argparse.ArgumentParser(prog="trade_bot")
+    ap.add_argument("--send", metavar="TEXT")
+    ap.add_argument("--doctor", action="store_true")
+    args = ap.parse_args(argv)
+    if args.doctor:
+        print("token:", bool(bot_env.token()), "| allowed:", len(bot_env.allowed_ids()))
+        return 0
+    if args.send:
+        from app.bot.client import TelegramAPI
+        ids = sorted(bot_env.allowed_ids())
+        if not ids or not bot_env.token():
+            print("нет получателя или токена")
+            return 1
+        TelegramAPI(bot_env.token()).send(ids[0], args.send)
+        print("отправлено")
+        return 0
     token = bot_env.token()
     if not token:
         print("нет TELEGRAM_BOT_TOKEN (tools/.env Джарвиса) — бот не запущен")
