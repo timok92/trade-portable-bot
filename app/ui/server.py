@@ -5,6 +5,7 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from app.bet import journal as bets
 from app.data import store
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -52,7 +53,7 @@ def status() -> dict:
 def _shell(title, active, body):
     s = status()
     links = [("/", "Дашборд"), ("/positions", "Позиции"), ("/journal", "Журнал"),
-             ("/backtest", "Бэктест")]
+             ("/backtest", "Бэктест"), ("/bets", "Ставки")]
     nav = "".join(f'<a class="{"on" if h == active else ""}" href="{h}">{n}</a>' for h, n in links)
     return f"""<!doctype html><html lang="ru"><meta charset="utf-8">
 <title>{title} — trade-portable</title><style>{CSS}</style>
@@ -98,13 +99,23 @@ def page_backtest() -> str:
     return _shell("Бэктест", "/backtest", body)
 
 
+def page_bets() -> str:
+    st = bets.stats(ROOT / "data" / "bets.db")
+    body = _table([{"n": st["n"], "settled": st["settled"], "wins": st["wins"],
+                    "hit": st["hit"], "clv": st["clv_mean"], "ev": st["ev_mean"]}],
+                  ["n", "settled", "wins", "hit", "clv", "ev"])
+    body += '<div class="empty">Ставки — только информация: деньги не участвуют, 18+.</div>'
+    return _shell("Ставки (paper)", "/bets", body)
+
+
 page = page_dashboard  # обратная совместимость
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         routes = {"/": page_dashboard, "/positions": page_positions,
-                  "/journal": page_journal, "/backtest": page_backtest}
+                  "/journal": page_journal, "/backtest": page_backtest,
+                  "/bets": page_bets}
         if self.path.startswith("/api/status"):
             body = json.dumps(status(), ensure_ascii=False).encode()
             ctype = "application/json; charset=utf-8"
