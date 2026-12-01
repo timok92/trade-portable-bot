@@ -31,10 +31,20 @@ def load(tickers=TICKERS):
     return by
 
 
-def events(by, horizon=HORIZON):
+def simulate(by, horizon=HORIZON, protections=False):
+    """Стоп/цель внутри горизонта; protections: 3 стопа за 50 баров -> пауза 20, кулдаун 1 бар."""
     out = []
     for ticker, bars in by.items():
+        stopouts, cooldown, paused_until = [], -1, -1
         for i in range(60, len(bars) - horizon - 1):
+            if protections:
+                if i < cooldown:
+                    continue
+                if len([s for s in stopouts if s >= i - 50]) >= 3:
+                    paused_until = i + 20
+                    stopouts = []
+                if i < paused_until:
+                    continue
             ch = donchian(bars, i, 20)
             if not ch:
                 continue
@@ -45,8 +55,19 @@ def events(by, horizon=HORIZON):
             if a <= 0:
                 continue
             entry = bars[i]["close"]
-            target = entry + 3 * a
-            outcome = 1 if bars[i + horizon]["close"] >= target else 0
+            stop, target = entry - 1.5 * a, entry + 3 * a
+            outcome, exit_i = 0, i + horizon
+            for j in range(i + 1, i + horizon + 1):
+                if bars[j]["low"] <= stop:
+                    outcome, exit_i = 0, j
+                    break
+                if bars[j]["high"] >= target:
+                    outcome, exit_i = 1, j
+                    break
+            if protections:
+                cooldown = exit_i + 1
+                if outcome == 0:
+                    stopouts.append(i)
             out.append({"t": bars[i]["date"], "ticker": ticker, "outcome": outcome})
     return out
 
@@ -66,6 +87,7 @@ def walk_forward_calibration(evs, split=0.6):
 
 
 if __name__ == "__main__":
-    evs = events(load())
-    print("событий:", len(evs))
-    print(walk_forward_calibration(evs))
+    by = load()
+    for name, prot in (("без защит", False), ("с защитами", True)):
+        evs = simulate(by, protections=prot)
+        print(name, "событий:", len(evs), walk_forward_calibration(evs))
