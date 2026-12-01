@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Локальная панель: 3 KPI, тёмная тема, один файл, без внешних CDN."""
+"""Локальная панель: дашборд, позиции, журнал, бэктест. Без CDN."""
 from __future__ import annotations
 import json
-import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -10,54 +9,114 @@ from app.data import store
 
 ROOT = Path(__file__).resolve().parents[2]
 VERSION = json.loads((ROOT / "config" / "app.json").read_text(encoding="utf-8"))["version"]
+STATE = ROOT / "data" / "state.json"
+
+CSS = """
+:root{--bg:oklch(18% .01 250);--panel:oklch(23% .01 250);--text:oklch(94% .01 250);
+--muted:oklch(65% .01 250);--line:oklch(30% .01 250)}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1024px;margin:0 auto;padding:28px 24px}
+h1{font-size:20px;font-weight:600;margin:0 0 6px}
+.sub{color:var(--muted);font-size:13px;margin-bottom:20px}
+nav{display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap}
+nav a{color:var(--text);text-decoration:none;padding:6px 12px;border:1px solid var(--line);border-radius:8px;font-size:14px}
+nav a.on{background:var(--panel)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px}
+.card{background:var(--panel);border-radius:12px;padding:16px}
+.k{color:var(--muted);font-size:13px}.v{font-size:26px;font-weight:600;margin-top:4px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:500}
+.empty{color:var(--muted);padding:24px;border:1px dashed var(--line);border-radius:12px}
+"""
+
+
+def _load_state() -> dict:
+    if STATE.exists():
+        try:
+            return json.loads(STATE.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            pass
+    return {"positions": [], "journal": [], "backtest": {}}
 
 
 def status() -> dict:
     data = store.summary()
+    st = _load_state()
     return {"project": "trade-portable", "version": VERSION, "state": "paper",
-            "positions": 0, "trades_today": 0, "drawdown_pct": 0.0,
-            "data_files": data["files"], "data_rows": data["rows"], "data_ts": data["last"]}
+            "positions": len(st.get("positions", [])), "trades_today": 0,
+            "drawdown_pct": 0.0, "data_files": data["files"],
+            "data_rows": data["rows"], "data_ts": data["last"]}
 
 
-def page() -> str:
+def _shell(title, active, body):
     s = status()
+    links = [("/", "Дашборд"), ("/positions", "Позиции"), ("/journal", "Журнал"),
+             ("/backtest", "Бэктест")]
+    nav = "".join(f'<a class="{"on" if h == active else ""}" href="{h}">{n}</a>' for h, n in links)
     return f"""<!doctype html><html lang="ru"><meta charset="utf-8">
-<title>trade-portable</title>
-<style>
-:root{{--bg:oklch(18% 0.01 250);--panel:oklch(23% 0.01 250);--text:oklch(94% 0.01 250);--muted:oklch(65% 0.01 250);--ok:oklch(72% 0.15 150)}}
-body{{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}}
-main{{max-width:960px;margin:0 auto;padding:32px 24px}}
-h1{{font-size:20px;font-weight:600;margin:0 0 4px}}
-.sub{{color:var(--muted);font-size:13px;margin-bottom:24px}}
-.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px}}
-.card{{background:var(--panel);border-radius:12px;padding:16px}}
-.k{{color:var(--muted);font-size:13px}}
-.v{{font-size:28px;font-weight:600;margin-top:4px}}
-.note{{margin-top:24px;color:var(--muted);font-size:13px}}
-</style>
-<main>
-<h1>Трейдинг — локальная панель</h1>
-<div class="sub">версия {s['version']} · режим {s['state']} · данные: {s['data_rows']} строк, последний бар {s['data_ts'] or 'нет'}</div>
-<div class="grid">
+<title>{title} — trade-portable</title><style>{CSS}</style>
+<main><h1>{title}</h1>
+<div class="sub">версия {s['version']} · режим {s['state']} · данные: {s['data_rows']} строк,
+последний бар {s['data_ts'] or 'нет'}</div><nav>{nav}</nav>{body}</main></html>"""
+
+
+def page_dashboard() -> str:
+    s = status()
+    body = f"""<div class="grid">
 <div class="card"><div class="k">Позиции</div><div class="v">{s['positions']}</div></div>
 <div class="card"><div class="k">Сделок сегодня</div><div class="v">{s['trades_today']}</div></div>
 <div class="card"><div class="k">Просадка</div><div class="v">{s['drawdown_pct']:.1f}%</div></div>
-<div class="card"><div class="k">Баров данных</div><div class="v">{s['data_rows']}</div></div>
-</div>
-<div class="note">Ноль ≠ «нет данных»: пока данных нет, значения не показываются как факт.</div>
-</main></html>"""
+<div class="card"><div class="k">Баров данных</div><div class="v">{s['data_rows']}</div></div></div>"""
+    return _shell("Трейдинг — локальная панель", "/", body)
+
+
+def _table(rows, cols):
+    if not rows:
+        return '<div class="empty">Нет данных: журнал пуст. Это не ноль, а отсутствие записей.</div>'
+    head = "".join(f"<th>{c}</th>" for c in cols)
+    body = "".join("<tr>" + "".join(f"<td>{r.get(c, '')}</td>" for c in cols) + "</tr>" for r in rows)
+    return f"<table><tr>{head}</tr>{body}</table>"
+
+
+def page_positions() -> str:
+    st = _load_state()
+    return _shell("Позиции", "/positions",
+                  _table(st.get("positions", []), ["ticker", "entry", "stop", "target", "status"]))
+
+
+def page_journal() -> str:
+    st = _load_state()
+    return _shell("Журнал решений", "/journal",
+                  _table(st.get("journal", []), ["ts", "ticker", "p", "outcome", "note"]))
+
+
+def page_backtest() -> str:
+    bt = _load_state().get("backtest") or {}
+    body = ('<div class="empty">Бэктест ещё не запускался.</div>' if not bt
+            else _table([bt], ["n", "hit", "brier", "ece", "expectancy"]))
+    return _shell("Бэктест", "/backtest", body)
+
+
+page = page_dashboard  # обратная совместимость
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        routes = {"/": page_dashboard, "/positions": page_positions,
+                  "/journal": page_journal, "/backtest": page_backtest}
         if self.path.startswith("/api/status"):
             body = json.dumps(status(), ensure_ascii=False).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
+            ctype = "application/json; charset=utf-8"
+        elif self.path in routes:
+            body = routes[self.path]().encode()
+            ctype = "text/html; charset=utf-8"
         else:
-            body = page().encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_response(404)
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
