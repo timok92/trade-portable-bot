@@ -6,6 +6,7 @@ from pathlib import Path
 
 from app.bot import actions, registry
 from app.learn import session as learn
+from app.bet import journal as bets, odds as betmath
 
 ROOT = Path(__file__).resolve().parents[2]
 NL = chr(10)
@@ -80,6 +81,28 @@ def handle(update: dict, root: Path | None = None) -> str | None:
             return actions.confirm(base, parts[2])["text"]
         req = actions.request(base, kind)
         return req["text"] + NL + "подтвердить: " + cmd + " confirm " + req["code"]
+    if cmd == "/odds" and len(parts) >= 4:
+        try:
+            prob, odd = float(parts[1]), float(parts[2])
+            market = [float(x) for x in parts[3:]]
+        except ValueError:
+            return "формат: /odds <p> <кэф> <кэф1> <кэф2> [кэф3]"
+        res = betmath.decide(prob, odd, market)
+        return (f"{res['verdict']} · EV {res['ev']:+.1%} · маржа {res['margin']:.1%} · "
+                f"ставка {res['stake_pct']:.1%}" + ("" if not res["reasons"] else NL + "; ".join(res["reasons"])))
+    if cmd == "/bet" and len(parts) >= 5:
+        try:
+            bid = bets.add(path=base / "data" / "bets.db",
+                           event=" ".join(parts[1:-3]), odds=float(parts[-3]),
+                           fair_p=float(parts[-2]), ev=betmath.ev(float(parts[-2]), float(parts[-3])),
+                           stake=betmath.kelly_quarter(float(parts[-2]), float(parts[-3])))
+        except ValueError:
+            return "формат: /bet <событие> <кэф> <fair_p> <p>"
+        return f"записано в журнал, id={bid} (paper)"
+    if cmd == "/bets":
+        st = bets.stats(base / "data" / "bets.db")
+        return (f"ставок: {st['n']}, рассчитано: {st['settled']}, побед: {st['wins']}, "
+                f"hit: {st['hit']}, CLV: {st['clv_mean']}")
     if cmd == "/learn":
         return _learn_start(base, msg.get("chat", {}).get("id", 0))
     if cmd == "/answer" and len(parts) > 1 and parts[1].isdigit():
