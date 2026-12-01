@@ -52,6 +52,19 @@ def test_empty_context_is_stated_not_invented():
     assert client._context_block([]) == "КОНТЕКСТ: пусто (в базе нет подходящих записей)."
 
 
+def test_grounded_lines_drops_invented_topics():
+    rows = [{"title": "Умер Уоррен Баффетт", "body": "бизнесмен"}]
+    text = "1) Смерть Баффетта — РБК: Умер Уоррен Баффетт\n2) Сейсмическая активность и фишинг"
+    res = client.grounded_lines(text, rows)
+    assert res["dropped"] == 1 and len(res["text"].splitlines()) == 1
+    assert "Баффетт" in res["text"] and "фишинг" not in res["text"].lower()
+
+
+def test_grounded_lines_all_dropped_returns_empty():
+    res = client.grounded_lines("выдуманная тема", [{"title": "другое"}])
+    assert res["text"] == "" and res["dropped"] == 1
+
+
 def test_chat_parses_response(monkeypatch):
     payload = {"choices": [{"message": {"content": "<think>x</think>Привет"}}],
                "usage": {"completion_tokens": 2}}

@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """Локальная панель: дашборд, позиции, журнал, бэктест. Без CDN."""
 from __future__ import annotations
+import csv
 import html
+import io
 import json
 import math
 import os
@@ -101,7 +103,8 @@ def _shell(title, active, body):
     links = [("/", "Дашборд"), ("/positions", "Позиции"), ("/journal", "Журнал"),
              ("/backtest", "Бэктест"), ("/strategies", "Стратегии"),
              ("/protections", "Защиты"), ("/control", "Управление"),
-             ("/risk", "Риск"), ("/dom", "Стакан"), ("/ai", "AI-панель"),
+             ("/risk", "Риск"), ("/dom", "Стакан"), ("/news", "Новости"),
+             ("/ai", "AI-панель"),
              ("/duel", "A/B"), ("/bets", "Ставки")]
     nav = "".join(f'<a class="{"on" if h == active else ""}" href="{h}">{n}</a>' for h, n in links)
     return f"""<!doctype html><html lang="ru"><meta charset="utf-8">
@@ -153,8 +156,9 @@ def page_journal() -> str:
     if not rows:
         return _shell("Журнал решений", "/journal",
                       '<div class="empty">Нет данных: журнал пуст. Это не ноль, а отсутствие записей.</div>')
-    return _shell("Журнал решений", "/journal",
-                  _table(rows, ["ts", "ticker", "p", "outcome", "note", "почему"]))
+    body = _table(rows, ["ts", "ticker", "p", "outcome", "note", "почему"])
+    body += '<div class="sub" style="margin-top:12px"><a href="/journal.csv">Скачать журнал CSV</a></div>'
+    return _shell("Журнал решений", "/journal", body)
 
 
 def page_why(ts: str = "", ticker: str = "") -> str:
@@ -190,6 +194,43 @@ def page_backtest() -> str:
     return _shell("Бэктест", "/backtest", body)
 
 
+def _svg_depth(book: dict) -> str:
+    """Глубина рынка: накопленный объём бидов и асков. Цена — X, объём — Y."""
+    w, h, pad = 720, 220, 28
+    bids = sorted(book["bids"], key=lambda x: -x[0])
+    asks = sorted(book["asks"], key=lambda x: x[0])
+    if not bids or not asks:
+        return ""
+    cum_b, acc = [], 0.0
+    for price, vol in bids:
+        acc += vol
+        cum_b.append((price, acc))
+    cum_a, acc = [], 0.0
+    for price, vol in asks:
+        acc += vol
+        cum_a.append((price, acc))
+    prices = [p for p, _ in cum_b + cum_a]
+    vols = [v for _, v in cum_b + cum_a]
+    lo_p, hi_p = min(prices), max(prices)
+    hi_v = max(vols) or 1.0
+
+    def xy(price: float, vol: float) -> str:
+        x = pad + (w - 2 * pad) * ((price - lo_p) / ((hi_p - lo_p) or 1.0))
+        y = h - pad - (h - 2 * pad) * (vol / hi_v)
+        return f"{x:.1f},{y:.1f}"
+
+    bid_pts = " ".join(xy(p, v) for p, v in cum_b)
+    ask_pts = " ".join(xy(p, v) for p, v in cum_a)
+    mid_x = xy(book["mid"], 0).split(",")[0]
+    return f'''<svg viewBox="0 0 {w} {h}" style="width:100%;height:auto;margin-top:12px" role="img">
+<rect width="{w}" height="{h}" fill="oklch(23% .01 250)" rx="12"/>
+<polyline points="{bid_pts}" fill="none" stroke="oklch(72% .13 150)" stroke-width="2"/>
+<polyline points="{ask_pts}" fill="none" stroke="oklch(68% .15 25)" stroke-width="2"/>
+<line x1="{mid_x}" y1="{pad}" x2="{mid_x}" y2="{h - pad}" stroke="oklch(45% .01 250)" stroke-dasharray="3 3"/>
+<text x="{pad}" y="16" fill="oklch(65% .01 250)" font-size="12">биды — зелёный · аски — красный · объём накопленный</text>
+</svg>'''
+
+
 def page_dom() -> str:
     cfg = CONFIG.get("dom") or {}
     try:
@@ -202,15 +243,57 @@ def page_dom() -> str:
 <div class="card"><div class="k">Спред, б.п.</div><div class="v">{book["spread_bp"]}</div></div>
 <div class="card"><div class="k">Перевес объёма</div><div class="v">{depth.imbalance(book):+.2f}</div></div>
 <div class="card"><div class="k">Источник</div><div class="v">{book["source"]}</div></div></div>'''
+    chart = _svg_depth(book)
     asks = [{"цена": p, "объём": v} for p, v in book["asks"]][::-1]
     bids = [{"цена": p, "объём": v} for p, v in book["bids"]]
-    body = kpi + '<div class="grid" style="margin-top:16px;grid-template-columns:1fr 1fr">'
+    body = kpi + chart + '<div class="grid" style="margin-top:16px;grid-template-columns:1fr 1fr">'
     body += '<div><div class="k">Аски (продавцы)</div>' + _table(asks, ["цена", "объём"]) + '</div>'
     body += '<div><div class="k">Биды (покупатели)</div>' + _table(bids, ["цена", "объём"]) + '</div></div>'
     body += (f'<div class="sub" style="margin-top:12px">снимок на {book["ts"]} UTC · '
              'MOEX-стакан без подписки ALGOPACK недоступен, поэтому панель работает на крипте '
              '(бесплатный публичный источник, без ключа).</div>')
     return _shell("Стакан (DOM)", "/dom", body)
+
+
+def page_news(digest: bool = False) -> str:
+    from app.data import news as news_db
+    rows = news_db.latest(15)
+    if not rows:
+        return _shell("Новости", "/news",
+                      '<div class="empty">База пуста: python tools/news_fetch.py</div>')
+    body = (f'<div class="sub">в базе {news_db.count()} новостей · последняя '
+            f'{rows[0]["ts"][:16]} · источники: '
+            f'{len({r["source"] for r in rows})}</div>')
+    if digest:
+        from app.llm import client as brain
+        try:
+            res = brain.ask("Перечисли 3–5 тем, которые есть только в этих заголовках. "
+                                    "Формат: «N) тема — источник: заголовок дословно». "
+                                    "Запрещено добавлять темы, которых нет в заголовках.",
+                            rows[:10], _load_state() or {}, max_tokens=320)
+            checked = brain.grounded_lines(res["text"], rows[:10])
+            shown = checked["text"] or "модель не привязалась к заголовкам — текст отброшен"
+            body += (f'<div class="card" style="margin-bottom:12px"><div class="k">дайджест мозга · '
+                     f'{res["tok_s"]} ток/с · отброшено строк без опоры в данных: '
+                     f'{checked["dropped"]}</div><div style="margin-top:8px;white-space:pre-wrap">'
+                     f'{html.escape(shown)}</div></div>')
+        except brain.BrainError as exc:
+            body += f'<div class="empty">Мозг не ответил: {html.escape(str(exc))}</div>'
+    body += '<form method="get" action="/news"><button name="digest" value="1" style="padding:8px 14px">Дайджест мозгом</button></form>'
+    body += _table([{"ts": r["ts"][:16], "source": r["source"], "title": r["title"]} for r in rows],
+                   ["ts", "source", "title"])
+    return _shell("Новости", "/news", body)
+
+
+def journal_csv() -> str:
+    st = _load_state() or {}
+    buf = io.StringIO()
+    writer = csv.writer(buf, delimiter=";")
+    writer.writerow(["ts", "ticker", "p", "outcome", "note"])
+    for row in st.get("journal", []):
+        writer.writerow([row.get("ts", ""), row.get("ticker", ""), row.get("p", ""),
+                         row.get("outcome", ""), row.get("note", "")])
+    return buf.getvalue()
 
 
 def page_bets() -> str:
@@ -452,9 +535,23 @@ class Handler(BaseHTTPRequestHandler):
                   "/journal": page_journal, "/backtest": page_backtest,
                   "/strategies": page_strategies, "/protections": page_protections,
                   "/control": page_control, "/risk": page_risk, "/dom": page_dom,
-                  "/why": page_why, "/ai": page_ai,
+                  "/why": page_why, "/news": page_news, "/ai": page_ai,
                   "/duel": page_duel, "/bets": page_bets}
-        if self.path.startswith("/why"):
+        if self.path.startswith("/journal.csv"):
+            body = journal_csv().encode("utf-8-sig")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header("Content-Disposition",
+                             'attachment; filename="trade-journal.csv"')
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path.startswith("/news"):
+            params = parse_qs(urlparse(self.path).query)
+            body = page_news(bool(params.get("digest", [""])[0])).encode()
+            ctype = "text/html; charset=utf-8"
+        elif self.path.startswith("/why"):
             params = parse_qs(urlparse(self.path).query)
             body = page_why(params.get("ts", [""])[0], params.get("ticker", [""])[0]).encode()
             ctype = "text/html; charset=utf-8"

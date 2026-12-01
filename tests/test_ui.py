@@ -6,10 +6,10 @@ from app.ui import server as ui
 from app.ui.server import (page, page_ai, page_backtest, page_bets, page_control,
                            page_dashboard, page_duel, page_journal, page_positions,
                            page_protections, page_risk, page_strategies, page_why,
-                           page_dom, serve, status)
+                           page_dom, page_news, journal_csv, serve, status)
 
 PAGES = ("/", "/positions", "/journal", "/backtest", "/strategies",
-         "/protections", "/control", "/risk", "/dom", "/ai", "/duel", "/bets")
+         "/protections", "/control", "/risk", "/dom", "/news", "/ai", "/duel", "/bets")
 
 
 def test_status_and_pages():
@@ -84,6 +84,35 @@ def test_dom_page_explains_unavailable(monkeypatch):
     assert "стакан MOEX закрыт" in page_dom()
 
 
+def test_dom_page_has_depth_chart(monkeypatch):
+    from app.data import depth
+    monkeypatch.setattr(depth, "fetch", lambda pair, count=8: depth.normalize(
+        pair, [(100.0, 2.0), (99.0, 3.0)], [(101.0, 1.0), (102.0, 4.0)], "test"))
+    html = page_dom()
+    assert html.count("<polyline") >= 2 and "биды — зелёный" in html
+
+
+def test_news_page_empty_and_digest(monkeypatch):
+    from app.data import news as news_db
+    monkeypatch.setattr(news_db, "latest", lambda *a, **k: [])
+    monkeypatch.setattr(news_db, "count", lambda *a, **k: 0)
+    assert "База пуста" in page_news()
+
+    monkeypatch.setattr(news_db, "latest", lambda *a, **k: [
+        {"ts": "2026-12-02T09:00:00", "source": "РБК", "title": "Тема дня", "body": "x"}])
+    monkeypatch.setattr(news_db, "count", lambda *a, **k: 1)
+    import app.llm.client as brain
+    monkeypatch.setattr(brain, "ask", lambda *a, **k: {"text": "дайджест", "tokens": 3,
+                                                       "seconds": 0.2, "tok_s": 15.0})
+    html = page_news(True)
+    assert "дайджест" in html and "Тема дня" in html
+
+
+def test_journal_csv_shape():
+    text = journal_csv()
+    assert text.splitlines()[0] == "ts;ticker;p;outcome;note"
+
+
 def test_why_page_without_trade_is_honest():
     assert "объяснять нечего" in page_why("нет-такой", "SBER")
 
@@ -105,6 +134,9 @@ def test_server_routes():
         for path in PAGES:
             html = urllib.request.urlopen(f"{base}{path}", timeout=5).read().decode()
             assert "trade-portable" in html
+        csv_resp = urllib.request.urlopen(f"{base}/journal.csv", timeout=5)
+        assert csv_resp.headers.get("Content-Type", "").startswith("text/csv")
+        assert "ts;ticker" in csv_resp.read().decode("utf-8-sig")
         try:
             urllib.request.urlopen(f"{base}/nope", timeout=5)
             raise AssertionError("404 не отдан")

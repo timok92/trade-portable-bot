@@ -63,6 +63,32 @@ def chat(messages: list[dict], max_tokens: int = 256, temperature: float = 0.2,
             "tok_s": round(tokens / spent, 1) if spent > 0 and tokens else 0.0}
 
 
+def _tokens(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-zа-яё0-9]{5,}", (text or "").lower().replace("ё", "е"))}
+
+
+def grounded_lines(text: str, rows: list[dict]) -> dict:
+    """Отбрасывает строки, в которых нет ни одного слова из контекста.
+
+    Зачем: без требования цитаты модель пересказывает «по смыслу», и проверить строку
+    по базе невозможно (02.12.2026: дайджест назвал темы, которых в заголовках не было
+    дословно). Фильтр оставляет только строки со словами из данных, остальные считает
+    отброшенными — лучше меньше строк, чем непроверяемый текст.
+    """
+    pool: set[str] = set()
+    for row in rows:
+        pool |= _tokens(row.get("title", "")) | _tokens(row.get("body", ""))
+    kept, dropped = [], 0
+    for line in (text or "").splitlines():
+        if not line.strip():
+            continue
+        if _tokens(line) & pool:
+            kept.append(line.strip())
+        else:
+            dropped += 1
+    return {"text": "\n".join(kept), "dropped": dropped}
+
+
 def _context_block(rows: list[dict]) -> str:
     if not rows:
         return "КОНТЕКСТ: пусто (в базе нет подходящих записей)."
