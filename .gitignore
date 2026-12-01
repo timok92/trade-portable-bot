@@ -1,9 +1,13 @@
 # данные и модели не версионируются
-data/
-models/
+data/*
+!data/.gitkeep
+models/*
+!models/.gitkeep
 logs/*
 !logs/.gitkeep
-runtime/
+runtime/*
+!runtime/.gitkeep
+!runtime/README.txt
 *.pyc
 __pycache__/
 .venv/

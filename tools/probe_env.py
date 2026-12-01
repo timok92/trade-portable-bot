@@ -12,6 +12,7 @@ import json
 import os
 import platform
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -116,6 +117,17 @@ def _io(size_mb: int = 32) -> dict:
             pass
 
 
+def _ports() -> dict:
+    """Свободны ли наши порты: чужой сервис на 8790/8791 = конфликт, а не сюрприз."""
+    result = {}
+    for name, port in (("brain", 8790), ("ui", 8791)):
+        with socket.socket() as sock:
+            sock.settimeout(0.5)
+            busy = sock.connect_ex(("127.0.0.1", port)) == 0
+        result[name] = {"port": port, "free": not busy}
+    return result
+
+
 def _profile(nvidia: list, names: list) -> str:
     if any(g["vram_gb"] >= 7 for g in nvidia):
         return "cuda8"
@@ -146,7 +158,7 @@ def collect() -> dict:
         "io": _io(),
         "profile": profile,
         "profile_hint": PROFILES[profile],
-        "ports": {"brain": 8790, "ui": 8791},
+        "ports": _ports(),
     }
 
 
@@ -166,6 +178,8 @@ def main() -> int:
     print(f"Диск: свободно {disk.get('free_gb', '?')} GB из {disk.get('total_gb', '?')}")
     print(f"IO: запись {io.get('write_mb_s', '?')} МБ/с, чтение {io.get('read_mb_s', '?')} МБ/с")
     print(f"Профиль: {data['profile']} -> {data['profile_hint']}")
+    busy = [f"{k}:{v['port']}" for k, v in data["ports"].items() if not v["free"]]
+    print("Порты: " + ("заняты " + ", ".join(busy) if busy else "8790 и 8791 свободны"))
     print(f"Записано: {out}")
     if "--brief" in sys.argv:
         print("OK")
