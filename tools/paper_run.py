@@ -10,13 +10,13 @@ sys.path.insert(0, str(ROOT))
 from app.data.loader import fetch_candles            # noqa: E402
 from app.data.contract import enforce                 # noqa: E402
 from app.data import store                            # noqa: E402
-from app.features.indicators import atr, donchian, rsi  # noqa: E402
+from app.features.indicators import atr, donchian, regime, rsi  # noqa: E402
 from app.memory.calibration import brier, ece         # noqa: E402
 
 TICKERS = ("SBER", "GAZP", "LKOH", "MTSS", "MGNT")
 START, END = "2023-12-01", "2026-11-28"
 HORIZON = 10
-SETUPS = {"breakout": (1.5, 3.0), "meanrev": (1.0, 1.5)}
+SETUPS = {"breakout": (1.5, 3.0), "meanrev": (1.0, 1.5), "breakout_vol": (1.5, 3.0)}
 
 
 def load(tickers=TICKERS):
@@ -39,6 +39,11 @@ def signal(bars, i, setup, rsi_vals):
     upper, lower = ch
     if setup == "breakout":
         return bars[i]["close"] > upper
+    if setup == "breakout_vol":
+        vols = [b["volume"] for b in bars[max(0, i - 20):i]]
+        avg_vol = sum(vols) / len(vols) if vols else 0
+        return (bars[i]["close"] > upper and avg_vol > 0
+                and bars[i]["volume"] > 1.5 * avg_vol and regime(bars, i, 50) == "trend_up")
     return bars[i]["close"] < lower and (rsi_vals[i] or 100) < 30
 
 
