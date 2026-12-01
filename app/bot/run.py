@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from app.bot import registry
+from app.bot import env as bot_env, registry
 from app.bot.handlers import handle
 from app.core.identity import Identity
 
@@ -54,14 +54,13 @@ class BotRunner:
 
 def main() -> int:
     import os
-    token = os.environ.get("TRADE_BOT_TOKEN", "")
+    token = bot_env.token()
     if not token:
-        print("нет TRADE_BOT_TOKEN — бот не запущен")
+        print("нет TELEGRAM_BOT_TOKEN (tools/.env Джарвиса) — бот не запущен")
         return 1
     from app.bot.client import TelegramAPI
     api = TelegramAPI(token)
-    allowed = {int(x) for x in os.environ.get("TRADE_BOT_ALLOWED", "").split(",") if x.strip()}
-    runner = BotRunner(api, allowed)
+    runner = BotRunner(api, bot_env.allowed_ids())
     runner.register_self()
     print("бот запущен")
     while True:
