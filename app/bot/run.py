@@ -91,6 +91,9 @@ def main(argv=None) -> int:
         return 2
     runner = BotRunner(api, bot_env.allowed_ids())
     runner.register_self()
+    pid_file = ROOT / "logs" / "bot.pid"
+    pid_file.parent.mkdir(parents=True, exist_ok=True)
+    pid_file.write_text(str(os.getpid()), encoding="utf-8")
     print("бот запущен")
     while True:
         runner.poll_once()
