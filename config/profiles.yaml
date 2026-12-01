@@ -1,0 +1,58 @@
+# profiles.yaml — три профиля по ТЗ v4.0 (числа сверены с agent/profiles/*.yaml)
+
+calm:
+  daily_stop_pct: 3.0
+  weekly_stop_pct: null
+  max_risk_per_trade_pct: 1.0
+  max_position_pct: 10.0
+  max_trades_per_day: 3
+  stop_loss_pct: {long: 8.0, short: 2.0}
+  score_threshold: 10
+  min_observations: 20
+  max_spread_pct: 2.0
+  min_daily_turnover_rub: 100000000
+  slippage_pct: 0.05
+  high_volatility: no_trade
+  on_first_mismatch: watch
+  on_drift: trade
+  rr_min: 1.5
+  portfolio_heat_pct: 5.0
+  confirm_count: 1
+
+aggressive:
+  daily_stop_pct: 5.0
+  weekly_stop_pct: null
+  max_risk_per_trade_pct: 1.5
+  max_position_pct: 15.0
+  max_trades_per_day: 10
+  stop_loss_pct: {long: 10.0, short: 3.0}
+  score_threshold: 8
+  min_observations: 15
+  max_spread_pct: 3.0
+  min_daily_turnover_rub: 20000000
+  slippage_pct: 0.08
+  high_volatility: half_size
+  on_first_mismatch: watch
+  on_drift: trade
+  rr_min: 1.5
+  portfolio_heat_pct: 5.0
+  confirm_count: 1
+
+paranoid:
+  daily_stop_pct: 1.5
+  weekly_stop_pct: 3.0        # день + неделя суммарно
+  max_risk_per_trade_pct: 0.5
+  max_position_pct: 5.0
+  max_trades_per_day: 2
+  stop_loss_pct: {long: 5.0, short: 1.5}
+  score_threshold: 13
+  min_observations: 50
+  max_spread_pct: 1.0
+  min_daily_turnover_rub: 500000000
+  slippage_pct: 0.15          # худший случай
+  high_volatility: no_trade
+  on_first_mismatch: exit_now
+  on_drift: observe
+  rr_min: 2.0
+  portfolio_heat_pct: 3.0
+  confirm_count: 2

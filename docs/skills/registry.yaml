@@ -1,0 +1,102 @@
+# registry.yaml — реестр дублированных правил.
+# commit заполняется, когда правило перенесено в код (до этого — pending).
+# Проверка: python tools/registry.py --check
+
+- id: risk-gate-17
+  module: core/risk
+  source: JakeSchincariol/day-trader-skill
+  license: MIT
+  rule: 17 проверок перед ордером; выход не блокируется никогда; PASS не равен согласию
+  test: tests/test_risk_gate.py
+  synced: 2026-12-01
+  commit: pending
+
+- id: risk-approval-ttl
+  module: core/risk
+  source: reddygopalkrishna/trading-skills
+  license: MIT
+  rule: kill switch файлом; PASS живёт 30 минут и привязан к точному ордеру
+  test: tests/test_risk_gate.py
+  synced: 2026-12-01
+  commit: pending
+
+- id: dsr-per-period
+  module: validate
+  source: ml4t/skills
+  license: Apache-2.0
+  rule: DSR на per-period Sharpe с поправкой на скос/куртозис; без N испытаний не считается
+  test: tests/test_dsr.py
+  synced: 2026-12-01
+  commit: pending
+
+- id: cost-model
+  module: validate
+  source: ml4t/skills
+  license: Apache-2.0
+  rule: издержки = комиссия + спред/2 + impact(eta*sigma*sqrt(Q/ADV)); лимит участия
+  test: tests/test_cost_model.py
+  synced: 2026-12-01
+  commit: pending
+
+- id: purged-embargo
+  module: validate
+  source: ml4t/skills
+  license: Apache-2.0
+  rule: purged K-fold и embargo на границах окон; тест на утечку по времени
+  test: tests/test_purged_cv.py
+  synced: 2026-12-01
+  commit: pending
+
+- id: trials-log
+  module: validate
+  source: Kryhr/26-quant-trading-skills
+  license: MIT
+  rule: журнал испробованных вариантов ведётся до расчёта метрик; без N нет DSR
+  test: tests/test_trials_log.py
+  synced: 2026-12-01
+  commit: pending
+
+- id: no-argmax
+  module: validate
+  source: Jimmy7892/quant-research-skill
+  license: MIT
+  rule: не выбирать лучший набор параметров; карта поверхности и среднее по устойчивой области
+  test: tests/test_plateau.py
+  synced: 2026-12-01
+  commit: pending
+
+- id: data-contract
+  module: data
+  source: ml4t/skills
+  license: Apache-2.0
+  rule: validate-data, calendar-ops, define-universe; пропуски и календарь проверяются кодом
+  test: tests/test_data_contract.py
+  synced: 2026-12-01
+  commit: pending
+
+- id: broker-readonly
+  module: data
+  source: nyxandro/t-invest-skill
+  license: MIT
+  rule: read-only режим блокирует мутации кодом; песочница — отдельный адрес
+  test: tests/test_broker_readonly.py
+  synced: 2026-12-01
+  commit: pending
+
+- id: oco-watchdog
+  module: core/exec
+  source: NT-NinjaTrader/mcp-skills
+  license: Apache-2.0
+  rule: OCO-сайзинг и watchdog позиции; лестницы входа проверяются кодом
+  test: tests/test_oco.py
+  synced: 2026-12-01
+  commit: pending
+
+- id: clv-journal
+  module: memory
+  source: ianalloway/openclaw-skills
+  license: MIT
+  rule: CLV журнал в пунктах вероятности; ставка только после EV и Kelly
+  test: tests/test_clv.py
+  synced: 2026-12-01
+  commit: pending

@@ -1,0 +1,18 @@
+# данные и модели не версионируются
+data/
+models/
+logs/*
+!logs/.gitkeep
+runtime/
+*.pyc
+__pycache__/
+.venv/
+
+# секреты
+keys/*
+!keys/README.md
+.env
+*.key
+
+# мусор
+.probe_io.tmp
