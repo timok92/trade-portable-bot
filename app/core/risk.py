@@ -79,6 +79,10 @@ def evaluate(order: dict, state: dict) -> dict:
         reasons.append("StoplossGuard: серия стопов")
     if state.get("cooldown", False):
         reasons.append("CooldownPeriod: пара остывает")
+    if state.get("pair_locked"):
+        reasons.append(f"LowProfitPairs: пара заперта ({order.get('ticker', '?')})")
+    if state.get("protections_paused"):
+        reasons.append("Protections: пауза новых входов")
     stake = kelly_quarter(order.get("p", 0.0), order.get("odd", 0.0))
     if state.get("session_used", 0.0) + stake > SESSION_CAP:
         reasons.append("сессия больше 6 % банка")

@@ -2,7 +2,13 @@ import json
 import threading
 import urllib.request
 
-from app.ui.server import page, page_backtest, page_bets, page_dashboard, page_journal, page_positions, serve, status
+from app.ui import server as ui
+from app.ui.server import (page, page_ai, page_backtest, page_bets, page_control,
+                           page_dashboard, page_journal, page_positions,
+                           page_protections, page_strategies, serve, status)
+
+PAGES = ("/", "/positions", "/journal", "/backtest", "/strategies",
+         "/protections", "/control", "/ai", "/bets")
 
 
 def test_status_and_pages():
@@ -14,6 +20,29 @@ def test_status_and_pages():
     assert "Нет данных" in page_journal()
     assert "не запускался" in page_backtest()
     assert "18+" in page_bets()
+    for html in (page_strategies(), page_control(), page_ai(), page_protections()):
+        assert "trade-portable" in html and "</html>" in html
+
+
+def test_no_data_is_not_zero():
+    """Правило v5.0: отсутствие журнала — «нет данных», а не 0 позиций."""
+    old = ui.STATE
+    ui.STATE = ui.ROOT / "data" / "нет-такого-state.json"
+    try:
+        s = status()
+        assert s["positions"] is None and s["journal_available"] is False
+        assert "нет данных" in page_dashboard()
+    finally:
+        ui.STATE = old
+
+
+def test_strategies_reads_profiles():
+    html = page_strategies()
+    assert "calm" in html and "aggressive" in html and "rr_min" in html
+
+
+def test_control_shows_killswitch_state():
+    assert "Kill-switch" in page_control()
 
 
 def test_server_routes():
@@ -24,9 +53,14 @@ def test_server_routes():
         base = f"http://127.0.0.1:{port}"
         data = json.loads(urllib.request.urlopen(f"{base}/api/status", timeout=5).read())
         assert data["state"] == "paper"
-        for path in ("/", "/positions", "/journal", "/backtest", "/bets"):
+        for path in PAGES:
             html = urllib.request.urlopen(f"{base}{path}", timeout=5).read().decode()
             assert "trade-portable" in html
+        try:
+            urllib.request.urlopen(f"{base}/nope", timeout=5)
+            raise AssertionError("404 не отдан")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 404
     finally:
         srv.shutdown()
         srv.server_close()

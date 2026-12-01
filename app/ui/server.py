@@ -2,8 +2,11 @@
 """Локальная панель: дашборд, позиции, журнал, бэктест. Без CDN."""
 from __future__ import annotations
 import json
+import os
+import socket
 import sys
 import traceback
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -12,11 +15,37 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from app.bet import journal as bets
+from app.core import killswitch
 from app.data import store
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = json.loads((ROOT / "config" / "app.json").read_text(encoding="utf-8"))["version"]
+CONFIG = json.loads((ROOT / "config" / "app.json").read_text(encoding="utf-8"))
+VERSION = CONFIG["version"]
 STATE = ROOT / "data" / "state.json"
+
+
+def _json(path: Path, default=None):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return default
+
+
+def _probe(port: int, host: str = "127.0.0.1", timeout: float = 0.2) -> bool:
+    """Живой ли сервис на порту: TCP-коннект, без «на память»."""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
 
 CSS = """
 :root{--bg:oklch(18% .01 250);--panel:oklch(23% .01 250);--text:oklch(94% .01 250);
@@ -38,43 +67,56 @@ th{color:var(--muted);font-weight:500}
 """
 
 
-def _load_state() -> dict:
-    if STATE.exists():
-        try:
-            return json.loads(STATE.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            pass
-    return {"positions": [], "journal": [], "backtest": {}}
+def _load_state() -> dict | None:
+    """None = журнала нет. Это не «ноль позиций», а отсутствие данных."""
+    return _json(STATE, None)
 
 
 def status() -> dict:
     data = store.summary()
     st = _load_state()
     return {"project": "trade-portable", "version": VERSION, "state": "paper",
-            "positions": len(st.get("positions", [])), "trades_today": 0,
-            "drawdown_pct": 0.0, "data_files": data["files"],
-            "data_rows": data["rows"], "data_ts": data["last"]}
+            "journal_available": st is not None,
+            "positions": len(st.get("positions", [])) if st else None,
+            "trades_today": (st or {}).get("trades_today") if st else None,
+            "drawdown_pct": (st or {}).get("drawdown_pct") if st else None,
+            "stop": killswitch.stopped(),
+            "data_files": data["files"], "data_rows": data["rows"],
+            "data_ts": data["last"], "checked": datetime.now(timezone.utc)
+            .isoformat(timespec="minutes")}
+
+
+def _num(value, unit: str = "") -> str:
+    return "нет данных" if value is None else f"{value}{unit}"
 
 
 def _shell(title, active, body):
     s = status()
     links = [("/", "Дашборд"), ("/positions", "Позиции"), ("/journal", "Журнал"),
-             ("/backtest", "Бэктест"), ("/bets", "Ставки")]
+             ("/backtest", "Бэктест"), ("/strategies", "Стратегии"),
+             ("/protections", "Защиты"), ("/control", "Управление"),
+             ("/ai", "AI-панель"), ("/bets", "Ставки")]
     nav = "".join(f'<a class="{"on" if h == active else ""}" href="{h}">{n}</a>' for h, n in links)
     return f"""<!doctype html><html lang="ru"><meta charset="utf-8">
 <title>{title} — trade-portable</title><style>{CSS}</style>
 <main><h1>{title}</h1>
 <div class="sub">версия {s['version']} · режим {s['state']} · данные: {s['data_rows']} строк,
-последний бар {s['data_ts'] or 'нет'}</div><nav>{nav}</nav>{body}</main></html>"""
+последний бар {s['data_ts'] or 'нет'} · сводка на {s['checked']} UTC</div>
+<nav>{nav}</nav>{body}</main></html>"""
 
 
 def page_dashboard() -> str:
     s = status()
+    state = "ОСТАНОВЛЕНО" if s["stop"] else "торговля разрешена"
     body = f"""<div class="grid">
-<div class="card"><div class="k">Позиции</div><div class="v">{s['positions']}</div></div>
-<div class="card"><div class="k">Сделок сегодня</div><div class="v">{s['trades_today']}</div></div>
-<div class="card"><div class="k">Просадка</div><div class="v">{s['drawdown_pct']:.1f}%</div></div>
-<div class="card"><div class="k">Баров данных</div><div class="v">{s['data_rows']}</div></div></div>"""
+<div class="card"><div class="k">Позиции</div><div class="v">{_num(s['positions'])}</div></div>
+<div class="card"><div class="k">Сделок сегодня</div><div class="v">{_num(s['trades_today'])}</div></div>
+<div class="card"><div class="k">Просадка</div><div class="v">{_num(s['drawdown_pct'], '%')}</div></div>
+<div class="card"><div class="k">Баров данных</div><div class="v">{s['data_rows']}</div></div>
+<div class="card"><div class="k">Kill-switch</div><div class="v">{state}</div></div></div>"""
+    if not s["journal_available"]:
+        body += ('<div class="empty" style="margin-top:16px">Журнала решений ещё нет '
+                 '(data/state.json отсутствует): карточки выше показывают «нет данных», а не ноль.</div>')
     return _shell("Трейдинг — локальная панель", "/", body)
 
 
@@ -87,19 +129,19 @@ def _table(rows, cols):
 
 
 def page_positions() -> str:
-    st = _load_state()
+    st = _load_state() or {}
     return _shell("Позиции", "/positions",
                   _table(st.get("positions", []), ["ticker", "entry", "stop", "target", "status"]))
 
 
 def page_journal() -> str:
-    st = _load_state()
+    st = _load_state() or {}
     return _shell("Журнал решений", "/journal",
                   _table(st.get("journal", []), ["ts", "ticker", "p", "outcome", "note"]))
 
 
 def page_backtest() -> str:
-    bt = _load_state().get("backtest") or {}
+    bt = (_load_state() or {}).get("backtest") or {}
     body = ('<div class="empty">Бэктест ещё не запускался.</div>' if not bt
             else _table([bt], ["n", "hit", "brier", "ece", "expectancy"]))
     return _shell("Бэктест", "/backtest", body)
@@ -114,6 +156,96 @@ def page_bets() -> str:
     return _shell("Ставки (paper)", "/bets", body)
 
 
+def page_strategies() -> str:
+    profiles = _json(ROOT / "config" / "profiles.json", {}) or {}
+    if not profiles:
+        return _shell("Стратегии", "/strategies",
+                      '<div class="empty">config/profiles.json не читается — это дефект, а не «нет данных».</div>')
+    cols = ["daily_stop_pct", "max_risk_per_trade_pct", "max_position_pct",
+            "max_trades_per_day", "rr_min", "portfolio_heat_pct"]
+    rows = [{"profile": k, **{c: v.get(c) for c in cols}} for k, v in profiles.items()]
+    body = _table(rows, ["profile"] + cols)
+    body += ('<div class="empty" style="margin-top:16px">Профиль — часть конфига: '
+             'панель только читает. Смена профиля — правка config/profiles.json + рестарт, '
+             'чтобы не было второго источника истины.</div>')
+    return _shell("Стратегии и риск-профили", "/strategies", body)
+
+
+def page_protections() -> str:
+    rep = _json(ROOT / "data" / "protections.json", None)
+    if not rep:
+        return _shell("Защиты", "/protections",
+                      '<div class="empty">Отчёта защит нет: прогоните tools/paper_run.py --store.</div>')
+    rows = []
+    for setup, run in (rep.get("runs") or {}).items():
+        p = run.get("protections", {})
+        rows.append({"setup": setup, "events": run.get("events"),
+                     "expectancy_R": run.get("expectancy_R"),
+                     "StoplossGuard": p.get("hits", {}).get("StoplossGuard"),
+                     "Cooldown": p.get("hits", {}).get("CooldownPeriod"),
+                     "LowProfit": p.get("hits", {}).get("LowProfitPairs"),
+                     "MaxDD": p.get("hits", {}).get("MaxDrawdown")})
+    body = f'<div class="sub">отчёт от {rep.get("ts", "нет даты")} · {rep.get("source", "")}</div>'
+    body += _table(rows, ["setup", "events", "expectancy_R", "StoplossGuard",
+                          "Cooldown", "LowProfit", "MaxDD"])
+    body += ('<div class="empty" style="margin-top:16px">Столбцы — сколько сигналов '
+             'заблокировано защитой. Пауза после серии стопов уменьшает число сделок — '
+             'сравнивайте expectancy_R, а не количество.</div>')
+    return _shell("Защиты: срабатывания", "/protections", body)
+
+
+def page_control() -> str:
+    s = status()
+    st = _load_state() or {}
+    bot_pid = None
+    pid_file = ROOT / "logs" / "bot.pid"
+    if pid_file.exists():
+        try:
+            bot_pid = int(pid_file.read_text(encoding="utf-8").strip())
+        except ValueError:
+            bot_pid = None
+    rows = [
+        {"what": "Kill-switch (data/STOP)",
+         "value": "ОСТАНОВЛЕНО" if s["stop"] else "чисто",
+         "source": "файл" if s["stop"] else "файла нет"},
+        {"what": "Состояние торговли", "value": st.get("trading_state", "нет данных"),
+         "source": "data/state.json" if s["journal_available"] else "журнала нет"},
+        {"what": "Бот",
+         "value": "pid " + str(bot_pid) + (" (жив)" if bot_pid and _pid_alive(bot_pid) else " (не найден)")
+         if bot_pid else "нет данных", "source": "logs/bot.pid"},
+        {"what": "Мозг " + str(CONFIG["ports"]["brain"]),
+         "value": "слушает" if _probe(CONFIG["ports"]["brain"]) else "не поднят",
+         "source": "TCP-проверка"},
+        {"what": "Панель " + str(CONFIG["ports"]["ui"]), "value": "слушает", "source": "сам сервис"},
+    ]
+    body = _table(rows, ["what", "value", "source"])
+    body += ('<div class="empty" style="margin-top:16px">Кнопок нет намеренно: kill-switch '
+             'включается файлом data/STOP (команда бота /stop) — панель только показывает '
+             'фактическое состояние и время проверки.</div>')
+    return _shell("Управление", "/control", body)
+
+
+def page_ai() -> str:
+    brain = CONFIG["brain"]
+    model = ROOT / brain["model"]
+    rag = ROOT / "data" / "news.db"
+    rows = [
+        {"what": "Сервер модели", "value": "слушает" if _probe(CONFIG["ports"]["brain"]) else "не поднят",
+         "source": f"127.0.0.1:{CONFIG['ports']['brain']}"},
+        {"what": "Файл модели", "value": "есть" if model.exists() else "нет файла",
+         "source": brain["model"]},
+        {"what": "Контекст", "value": str(brain["ctx"]), "source": "config/app.json"},
+        {"what": "База новостей (RAG)",
+         "value": (str(rag.stat().st_size) + " Б") if rag.exists() else "нет базы",
+         "source": "data/news.db"},
+    ]
+    body = _table(rows, ["what", "value", "source"])
+    body += ('<div class="empty" style="margin-top:16px">Роль модели: разбор новостей, '
+             'объяснение решений ядра, диалог. Торговых решений LLM не принимает — '
+             'вердикт выносит только risk.evaluate.</div>')
+    return _shell("AI-панель", "/ai", body)
+
+
 page = page_dashboard  # обратная совместимость
 
 
@@ -121,7 +253,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         routes = {"/": page_dashboard, "/positions": page_positions,
                   "/journal": page_journal, "/backtest": page_backtest,
-                  "/bets": page_bets}
+                  "/strategies": page_strategies, "/protections": page_protections,
+                  "/control": page_control, "/ai": page_ai, "/bets": page_bets}
         if self.path.startswith("/api/status"):
             body = json.dumps(status(), ensure_ascii=False).encode()
             ctype = "application/json; charset=utf-8"

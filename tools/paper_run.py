@@ -11,6 +11,10 @@ from app.data.loader import fetch_candles            # noqa: E402
 from app.data.contract import enforce                 # noqa: E402
 from app.data import store                            # noqa: E402
 from app.features.indicators import atr, donchian, regime, rsi  # noqa: E402
+import json                                            # noqa: E402
+from datetime import datetime, timezone                # noqa: E402
+
+from app.core.protections import Protections          # noqa: E402
 from app.memory.calibration import brier, ece         # noqa: E402
 
 TICKERS = ("SBER", "GAZP", "LKOH", "MTSS", "MGNT")
@@ -32,6 +36,17 @@ def load(tickers=TICKERS):
     return by
 
 
+def load_from_store(tickers=TICKERS):
+    """Тот же конвейер без сети: берёт уже скачанные партиции (--store)."""
+    by: dict[str, list[dict]] = {}
+    for r in store.read_all():
+        if r.get("ticker") in tickers:
+            by.setdefault(r["ticker"], []).append(r)
+    for k in by:
+        by[k].sort(key=lambda r: str(r["date"]))
+    return by
+
+
 def signal(bars, i, setup, rsi_vals):
     ch = donchian(bars, i, 20)
     if not ch:
@@ -50,19 +65,15 @@ def signal(bars, i, setup, rsi_vals):
 def simulate(by, setup="breakout", horizon=HORIZON, protections=False):
     stop_mult, target_mult = SETUPS[setup]
     out = []
+    guard = Protections() if protections else None
     for ticker, bars in by.items():
         closes = [b["close"] for b in bars]
         rsi_vals = rsi(closes, 14)
-        stopouts, cooldown, paused_until = [], -1, -1
         for i in range(60, len(bars) - horizon - 1):
-            if protections:
-                if i < cooldown:
-                    continue
-                if len([s for s in stopouts if s >= i - 50]) >= 3:
-                    paused_until, stopouts = i + 20, []
-                if i < paused_until:
-                    continue
             if not signal(bars, i, setup, rsi_vals):
+                continue
+            # защиты проверяются только на реальном сигнале: счётчики считают блокировки
+            if guard is not None and not guard.allow(ticker, i)[0]:
                 continue
             a = atr(bars, i, 14)
             if a <= 0:
@@ -77,16 +88,17 @@ def simulate(by, setup="breakout", horizon=HORIZON, protections=False):
                 if bars[j]["high"] >= target:
                     outcome, exit_i = 1, j
                     break
-            if protections:
-                cooldown = exit_i + 1
-                if outcome == 0:
-                    stopouts.append(i)
+            if guard is not None:
+                move = (bars[exit_i]["close"] - entry) / entry * 100.0
+                guard.on_fill(ticker, outcome, exit_i, pnl_pct=move)
             out.append({"t": bars[i]["date"], "ticker": ticker, "outcome": outcome})
+    if guard is not None:
+        out.append({"_protections": guard.report()})
     return out
 
 
 def walk_forward_calibration(evs, split=0.6):
-    evs = sorted(evs, key=lambda e: e["t"])
+    evs = sorted((e for e in evs if "t" in e), key=lambda e: str(e["t"]))
     cut = int(len(evs) * split)
     train, test = evs[:cut], evs[cut:]
     if not train or not test:
@@ -105,7 +117,10 @@ def expectancy(hit, rr, cost_r=0.10):
 
 
 if __name__ == "__main__":
-    by = load()
+    by = load_from_store() if "--store" in sys.argv else load()
+    if not by:
+        raise SystemExit("склад пуст: сначала python -m app.data.loader")
+    report: dict = {}
     for setup in SETUPS:
         for name, prot in (("без защит", False), ("с защитами", True)):
             evs = simulate(by, setup=setup, protections=prot)
@@ -113,4 +128,15 @@ if __name__ == "__main__":
             rr = SETUPS[setup][1] / SETUPS[setup][0]
             res["rr"] = round(rr, 2)
             res["expectancy_R"] = expectancy(res.get("hit_test", 0), rr)
-            print(setup, name, "событий:", len(evs), res)
+            prot = next((e["_protections"] for e in evs if "_protections" in e), None)
+            if prot:
+                res["protections"] = prot["hits"]
+            print(setup, name, "событий:", len([e for e in evs if "t" in e]), res)
+            if prot:
+                report[setup] = {"protections": prot, "expectancy_R": res["expectancy_R"],
+                                 "events": len([e for e in evs if "t" in e])}
+    out = ROOT / "data" / "protections.json"
+    out.write_text(json.dumps({"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                               "source": "tools/paper_run.py --store", "runs": report},
+                              ensure_ascii=False, indent=1), encoding="utf-8")
+    print("отчёт защит:", out.relative_to(ROOT))
