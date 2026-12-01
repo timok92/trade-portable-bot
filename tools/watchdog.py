@@ -1,0 +1,125 @@
+# -*- coding: utf-8 -*-
+"""Сторож без прав администратора: проверяет бота и панель, поднимает мёртвое.
+
+Работает как обычный процесс пользователя (автозапуск — HKCU\\...\\Run), поэтому
+не требует schtasks/UAC. Один экземпляр: pid в logs/watchdog.pid. Каждая проверка
+пишется строкой в logs/watchdog.log — по нему видно, что сторож не спал.
+"""
+from __future__ import annotations
+import argparse
+import ctypes
+import json
+import socket
+import subprocess
+import sys
+import time
+from ctypes import wintypes
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+LOGS = ROOT / "logs"
+PID = LOGS / "watchdog.pid"
+LOG = LOGS / "watchdog.log"
+NO_WINDOW = 0x08000000
+
+
+def alive(pid: int) -> bool:
+    kernel32 = ctypes.windll.kernel32
+    handle = kernel32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return False
+    try:
+        code = wintypes.DWORD()
+        kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+        return code.value == 259          # STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def port_open(port: int, host: str = "127.0.0.1", timeout: float = 0.3) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _cfg() -> dict:
+    return json.loads((ROOT / "config" / "app.json").read_text(encoding="utf-8"))
+
+
+def _read_pid(path: Path) -> int | None:
+    try:
+        return int(path.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _spawn(args: list[str], log_name: str) -> int:
+    out = (LOGS / log_name).open("a", encoding="utf-8")
+    proc = subprocess.Popen([sys.executable, *args], cwd=str(ROOT), stdout=out,
+                            stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
+    return proc.pid
+
+
+def check_once(fix: bool = True) -> list[str]:
+    """Возвращает список событий. fix=False — только диагностика (для панели/тестов)."""
+    LOGS.mkdir(parents=True, exist_ok=True)
+    events: list[str] = []
+    stamp = datetime.now().isoformat(timespec="seconds")
+
+    bot_pid = _read_pid(LOGS / "bot.pid")
+    if bot_pid and alive(bot_pid):
+        events.append(f"бот: жив (pid {bot_pid})")
+    elif fix:
+        pid = _spawn(["app/bot/run.py"], "bot.out")
+        events.append(f"бот: поднят (pid {pid})")
+
+    ui_port = int(_cfg()["ports"]["ui"])
+    if port_open(ui_port):
+        events.append(f"панель: слушает {ui_port}")
+    elif fix:
+        pid = _spawn(["app/ui/server.py"], "ui.out")
+        events.append(f"панель: поднята (pid {pid}, порт {ui_port})")
+
+    with LOG.open("a", encoding="utf-8") as fh:
+        fh.write(f"{stamp} | " + " · ".join(events) + "\n")
+    return events
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="watchdog")
+    ap.add_argument("--once", action="store_true", help="одна проверка (без правки)")
+    ap.add_argument("--loop", type=int, default=0, metavar="SEC", help="проверять каждые SEC секунд")
+    args = ap.parse_args()
+
+    if args.once:
+        for line in check_once(fix=False):
+            print(line)
+        return 0
+
+    LOGS.mkdir(parents=True, exist_ok=True)
+    other = _read_pid(PID)
+    if other and other != os_pid() and alive(other):
+        print(f"сторож уже работает: pid {other}")
+        return 0
+    PID.write_text(str(os_pid()), encoding="utf-8")
+    interval = args.loop or 300
+    try:
+        while True:
+            check_once(fix=True)
+            time.sleep(interval)
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        PID.unlink(missing_ok=True)
+
+
+def os_pid() -> int:
+    import os
+    return os.getpid()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

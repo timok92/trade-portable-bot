@@ -72,6 +72,18 @@ def test_killswitch_stops_new_entries():
     assert any("kill-switch" in s for s in state["cycle"]["skipped"])
 
 
+def test_duel_collects_pairs_on_close():
+    bars = bars_until(105.0)
+    state = run_cycle({"SBER": bars}, None, PROFILE, 100000.0, "2026-03-21T10:00:00+00:00")
+    pos = state["positions"][0]
+    bars2 = bars + [{"ticker": "SBER", "date": date(2026, 3, 22), "open": 105.0,
+                     "high": pos["target"] + 5, "low": 105.0, "close": pos["target"] + 4,
+                     "volume": 1000}]
+    state2 = run_cycle({"SBER": bars2}, state, PROFILE, 100000.0, "2026-03-22T10:00:00+00:00")
+    assert len(state2["duel"]["rows"]) == 1
+    assert state2["duel_verdict"]["code"] == "insufficient"   # один сдел — не вердикт
+
+
 def test_state_survives_roundtrip(tmp_path):
     guard = Protections(stop_limit=3)
     guard.on_fill("SBER", 0, 10, pnl_pct=-1.0, equity=99.0)

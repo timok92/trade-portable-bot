@@ -42,6 +42,13 @@ def test_noise_is_inconclusive():
     assert v["ci_low"] < 0 < v["ci_high"]
 
 
+def test_duel_roundtrip_keeps_rows():
+    d = Duel("a", "b", min_trades=30)
+    feed(d, [(-0.2, 0.3)] * 40)
+    again = Duel.from_dict(d.to_dict())
+    assert again.stats()["n"] == 40 and again.verdict()["code"] == "promote"
+
+
 def test_stats_on_empty_duel_are_zeros():
     s = Duel("a", "b").stats()
     assert s["n"] == 0 and s["diff"] == 0.0 and s["se"] == 0.0

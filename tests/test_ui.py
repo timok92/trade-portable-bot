@@ -5,10 +5,10 @@ import urllib.request
 from app.ui import server as ui
 from app.ui.server import (page, page_ai, page_backtest, page_bets, page_control,
                            page_dashboard, page_duel, page_journal, page_positions,
-                           page_protections, page_strategies, serve, status)
+                           page_protections, page_risk, page_strategies, serve, status)
 
 PAGES = ("/", "/positions", "/journal", "/backtest", "/strategies",
-         "/protections", "/control", "/ai", "/duel", "/bets")
+         "/protections", "/control", "/risk", "/ai", "/duel", "/bets")
 
 
 def test_status_and_pages():
@@ -44,6 +44,12 @@ def test_strategies_reads_profiles():
 
 def test_control_shows_killswitch_state():
     assert "Kill-switch" in page_control()
+
+
+def test_risk_page_is_honest_about_small_n():
+    html = page_risk()
+    assert "Риск-профиль" in html
+    assert "Мало данных" in html or "<svg" in html
 
 
 def test_server_routes():

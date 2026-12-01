@@ -4,13 +4,15 @@
     "max_trades_per_day": 3, "rr_min": 1.5, "portfolio_heat_pct": 5.0,
     "stop_limit": 3, "only_per_pair": true, "stop_window": 50, "pause_bars": 20,
     "cooldown_bars": 1,
-    "max_drawdown_pct": 10.0, "low_profit_min_trades": 20, "low_profit_pct": 0.0
+    "max_drawdown_pct": 10.0, "low_profit_min_trades": 20, "low_profit_pct": 0.0,
+    "challenger": {"stop_atr": 1.0, "rr_min": 1.5}
   },
   "aggressive": {
     "daily_stop_pct": 5.0, "max_risk_per_trade_pct": 1.5, "max_position_pct": 15.0,
     "max_trades_per_day": 10, "rr_min": 2.0, "portfolio_heat_pct": 8.0,
     "stop_limit": 4, "only_per_pair": true, "stop_window": 50, "pause_bars": 12,
     "cooldown_bars": 1,
-    "max_drawdown_pct": 15.0, "low_profit_min_trades": 20, "low_profit_pct": 0.0
+    "max_drawdown_pct": 15.0, "low_profit_min_trades": 20, "low_profit_pct": 0.0,
+    "challenger": {"stop_atr": 1.0, "rr_min": 2.0}
   }
 }

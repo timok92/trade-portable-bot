@@ -27,6 +27,21 @@ class Duel:
     def observe(self, r_champion: float, r_challenger: float) -> None:
         self.rows.append((float(r_champion), float(r_challenger)))
 
+    def to_dict(self) -> dict:
+        return {"champion": self.champion, "challenger": self.challenger,
+                "min_trades": self.min_trades, "margin_r": self.margin_r,
+                "rows": self.rows[-2000:]}
+
+    @classmethod
+    def from_dict(cls, data: dict | None) -> "Duel":
+        data = data or {}
+        duel = cls(str(data.get("champion") or "champion"),
+                   str(data.get("challenger") or "challenger"),
+                   int(data.get("min_trades") or MIN_TRADES),
+                   float(data.get("margin_r") or MARGIN_R))
+        duel.rows = [(float(a), float(b)) for a, b in (data.get("rows") or [])]
+        return duel
+
     def stats(self) -> dict:
         n = len(self.rows)
         if n == 0:

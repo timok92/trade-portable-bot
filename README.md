@@ -64,9 +64,23 @@ MaxDrawdown по equity) — и в бэктесте, и в live; его отчё
 A/B `app/core/champion.py` + `tools/duel_run.py`: парное сравнение двух выходов на одних
 сигналах, вердикт только при 95 % интервале выше маржи и n ≥ 30 → `data/duel.json`.
 
+Переносной комплект `tools/make_portable.py`: embeddable Python 3.12.10 + pyarrow внутри
+`python\`, код, пустые `data/ logs/ models/ keys/` → `dist/trade-portable` (114 МБ, архив 43 МБ).
+Самопроверка сборки: версия python, pyarrow, конфиг, импорт UI, **живой HTTP 200** из комплекта,
+цикл в dry-run. Запуск: `START_UI.bat`, `START.bat`, `START_BOT.bat` — без установок.
+
+Сторож `tools/watchdog.py` (без админа): pid-файл против двойного запуска, проверка бота и
+порта панели, подъём упавшего, строка в `logs/watchdog.log`; автозапуск — `HKCU\...\Run\TradeWatchdog`.
+
+Страница `/risk`: накопленный R против коридора `mean·n ± σ·√n` (SVG без CDN), честное
+«мало данных» при n < 3.
+
 Paper-цикл `app/core/paper_cycle.py` + `tools/paper_cycle.py` (или `/cycle` в боте): свечи →
 сигнал → `risk.evaluate` → сделка → закрытие по стопу/цели/горизонту → журнал.
 Состояние (брокер, защиты, equity, журнал) — один атомарно записываемый `data/state.json`,
 поэтому панель и движок читают одно и то же; повторный цикл на тех же барах дубль не открывает.
 
-Тесты: 89. Коммиты — в `git log`.
+A/B живёт и в цикле: на закрытии каждой сделки считается альтернативный выход
+(`profile.challenger`) и пара уходит в `Duel`, состояние — в `data/state.json`.
+
+Тесты: 92. Коммиты — в `git log`.

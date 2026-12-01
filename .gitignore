@@ -20,3 +20,7 @@ keys/*
 
 # мусор
 .probe_io.tmp
+dist/
+.cache/
+models/*.gguf
+keys/keys.env

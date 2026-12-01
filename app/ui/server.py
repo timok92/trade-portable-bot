@@ -2,8 +2,10 @@
 """Локальная панель: дашборд, позиции, журнал, бэктест. Без CDN."""
 from __future__ import annotations
 import json
+import math
 import os
 import socket
+import statistics
 import sys
 import traceback
 from datetime import datetime, timezone
@@ -97,7 +99,8 @@ def _shell(title, active, body):
     links = [("/", "Дашборд"), ("/positions", "Позиции"), ("/journal", "Журнал"),
              ("/backtest", "Бэктест"), ("/strategies", "Стратегии"),
              ("/protections", "Защиты"), ("/control", "Управление"),
-             ("/ai", "AI-панель"), ("/duel", "A/B"), ("/bets", "Ставки")]
+             ("/risk", "Риск"), ("/ai", "AI-панель"), ("/duel", "A/B"),
+             ("/bets", "Ставки")]
     nav = "".join(f'<a class="{"on" if h == active else ""}" href="{h}">{n}</a>' for h, n in links)
     return f"""<!doctype html><html lang="ru"><meta charset="utf-8">
 <title>{title} — trade-portable</title><style>{CSS}</style>
@@ -159,6 +162,62 @@ def page_bets() -> str:
                   ["n", "settled", "wins", "hit", "clv", "ev"])
     body += '<div class="empty">Ставки — только информация: деньги не участвуют, 18+.</div>'
     return _shell("Ставки (paper)", "/bets", body)
+
+
+def _svg_cone(rows: list[tuple[float, float]], mean: float, sigma: float) -> str:
+    """Накопленный R против коридора mean·n ± σ·√n: выход за коридор — сигнал деградации."""
+    w, h, pad = 720, 240, 26
+    values = [0.0]
+    for i, (cum, _) in enumerate(rows, start=1):
+        values += [cum, mean * i + sigma * math.sqrt(i), mean * i - sigma * math.sqrt(i)]
+    lo, hi = min(values), max(values)
+    span = (hi - lo) or 1.0
+
+    def xy(i: int, v: float) -> str:
+        x = pad + (w - 2 * pad) * (i / max(1, len(rows)))
+        y = h - pad - (h - 2 * pad) * ((v - lo) / span)
+        return f"{x:.1f},{y:.1f}"
+
+    upper = " ".join(xy(i, mean * i + sigma * math.sqrt(i)) for i in range(1, len(rows) + 1))
+    lower = " ".join(xy(i, mean * i - sigma * math.sqrt(i)) for i in range(len(rows), 0, -1))
+    actual = " ".join(xy(i, cum) for i, (cum, _) in enumerate(rows, start=1))
+    zero_y = xy(0, 0.0).split(",")[1]
+    return f'''<svg viewBox="0 0 {w} {h}" style="width:100%;height:auto" role="img">
+<rect width="{w}" height="{h}" fill="oklch(23% .01 250)" rx="12"/>
+<polygon points="{upper} {lower}" fill="oklch(65% .01 250)" opacity="0.18"/>
+<line x1="{pad}" y1="{zero_y}" x2="{w - pad}" y2="{zero_y}" stroke="oklch(40% .01 250)"/>
+<polygon points="{upper} {lower}" fill="none" stroke="oklch(65% .01 250)" stroke-width="1"/>
+<polyline points="{actual}" fill="none" stroke="oklch(78% .12 200)" stroke-width="2"/>
+</svg>'''
+
+
+def page_risk() -> str:
+    st = _load_state() or {}
+    rows_raw = (st.get("duel") or {}).get("rows") or []
+    if len(rows_raw) < 3:
+        n = len(rows_raw)
+        return _shell("Риск-профиль", "/risk",
+                      f'<div class="empty">Мало данных: {n} сделок. Коридор 1σ строится от 3, '
+                      'средние — от 30. Сейчас это не «ноль», а отсутствие истории.</div>')
+    rs = [float(a) for a, _ in rows_raw]
+    mean = statistics.fmean(rs)
+    sigma = statistics.stdev(rs) if len(rs) > 1 else 0.0
+    cum, rows = 0.0, []
+    for r in rs:
+        cum += r
+        rows.append((round(cum, 3), r))
+    outside = sum(1 for i, (c, _) in enumerate(rows, start=1)
+                  if abs(c - mean * i) > sigma * math.sqrt(i))
+    body = f'''<div class="grid">
+<div class="card"><div class="k">Сделок</div><div class="v">{len(rs)}</div></div>
+<div class="card"><div class="k">Среднее, R</div><div class="v">{mean:+.3f}</div></div>
+<div class="card"><div class="k">σ, R</div><div class="v">{sigma:.3f}</div></div>
+<div class="card"><div class="k">Вне коридора 1σ</div><div class="v">{outside} из {len(rs)}</div></div></div>'''
+    body += _svg_cone(rows, mean, sigma)
+    body += ('<div class="sub" style="margin-top:10px">Синяя линия — накопленный R по '
+             'фактическим сделкам, серый коридор — mean·n ± σ·√n. Выход за коридор '
+             'означает, что серия перестала быть похожей на прежнюю (drift), а не «повезло».</div>')
+    return _shell("Риск-профиль: коридор 1σ", "/risk", body)
 
 
 def page_strategies() -> str:
@@ -263,8 +322,16 @@ def page_duel() -> str:
                      "diff_R": v.get("diff"),
                      "CI": f"{v.get('ci_low')} … {v.get('ci_high')}",
                      "вердикт": v.get("verdict")})
-    body = (f'<div class="sub">отчёт от {rep.get("ts", "нет даты")} · '
-            f'издержки {rep.get("cost_r")}R · сигналы общие, выходы разные</div>')
+    st = _load_state() or {}
+    live = st.get("duel_verdict")
+    head = ''
+    if live:
+        head = (f'<div class="sub">в цикле: n={live.get("n")} · '
+                f'champion {live.get("mean_champion")}R · '
+                f'challenger {live.get("mean_challenger")}R · '
+                f'CI {live.get("ci_low")}…{live.get("ci_high")} · {live.get("verdict")}</div>')
+    body = head + (f'<div class="sub">прогон от {rep.get("ts", "нет даты")} · '
+                   f'издержки {rep.get("cost_r")}R · сигналы общие, выходы разные</div>')
     body += _table(rows, ["setup", "n", "champion_R", "challenger_R", "diff_R", "CI", "вердикт"])
     body += ('<div class="empty" style="margin-top:16px">Парная разница и её 95 % '
              'интервал: вердикт только при интервале целиком выше маржи и n ≥ 30; '
@@ -280,8 +347,8 @@ class Handler(BaseHTTPRequestHandler):
         routes = {"/": page_dashboard, "/positions": page_positions,
                   "/journal": page_journal, "/backtest": page_backtest,
                   "/strategies": page_strategies, "/protections": page_protections,
-                  "/control": page_control, "/ai": page_ai, "/duel": page_duel,
-                  "/bets": page_bets}
+                  "/control": page_control, "/risk": page_risk, "/ai": page_ai,
+                  "/duel": page_duel, "/bets": page_bets}
         if self.path.startswith("/api/status"):
             body = json.dumps(status(), ensure_ascii=False).encode()
             ctype = "application/json; charset=utf-8"
@@ -321,6 +388,7 @@ def serve(port: int = 8791, host: str = "127.0.0.1") -> ThreadingHTTPServer:
 
 
 if __name__ == "__main__":
-    srv = serve()
+    # порт переопределяется: копии на одном ПК не должны драться за 8791
+    srv = serve(int(os.environ.get("TRADE_UI_PORT") or CONFIG["ports"]["ui"]))
     print(f"панель: http://127.0.0.1:{srv.server_address[1]}/", flush=True)
     srv.serve_forever()
