@@ -60,7 +60,10 @@ def read_all() -> list[dict]:
     rows = []
     for path in sorted(DATA.rglob("candles.*")):
         if path.suffix == ".jsonl":
-            rows += [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
+            try:
+                rows += [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                continue
         elif path.suffix == ".parquet" and HAS_PARQUET:
             rows += pq.read_table(path).to_pylist()
     return rows
@@ -89,8 +92,16 @@ def summary() -> dict:
     rows = sum(f["rows"] for f in data["files"])
     last = None
     for path in DATA.rglob("candles.*"):
-        for r in (pq.read_table(path).to_pylist() if path.suffix == ".parquet" and HAS_PARQUET
-                  else [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]):
+        if path.suffix == ".parquet":
+            if not HAS_PARQUET:
+                continue
+            rows_here = pq.read_table(path).to_pylist()
+        else:
+            try:
+                rows_here = [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                continue
+        for r in rows_here:
             d = r["date"]
             d = d if isinstance(d, str) else d.isoformat()
             last = max(last or d, d)

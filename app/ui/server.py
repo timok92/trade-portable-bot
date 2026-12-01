@@ -3,6 +3,7 @@
 from __future__ import annotations
 import json
 import sys
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -125,10 +126,24 @@ class Handler(BaseHTTPRequestHandler):
             body = json.dumps(status(), ensure_ascii=False).encode()
             ctype = "application/json; charset=utf-8"
         elif self.path in routes:
-            body = routes[self.path]().encode()
+            try:
+                body = routes[self.path]().encode()
+            except Exception:
+                # панель не имеет права отдавать пустой ответ: причина видна и в UI, и в логе
+                err = traceback.format_exc()
+                print(f"[ui] {self.path}: {err}", file=sys.stderr, flush=True)
+                body = ("<pre>Ошибка страницы:\n" + err.replace("&", "&amp;").replace("<", "&lt;")
+                        + "</pre>").encode()
+                self.send_response(500)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             ctype = "text/html; charset=utf-8"
         else:
             self.send_response(404)
+            self.send_header("Content-Length", "0")
             self.end_headers()
             return
         self.send_response(200)
@@ -147,5 +162,5 @@ def serve(port: int = 8791, host: str = "127.0.0.1") -> ThreadingHTTPServer:
 
 if __name__ == "__main__":
     srv = serve()
-    print(f"панель: http://127.0.0.1:{srv.server_address[1]}/")
+    print(f"панель: http://127.0.0.1:{srv.server_address[1]}/", flush=True)
     srv.serve_forever()
