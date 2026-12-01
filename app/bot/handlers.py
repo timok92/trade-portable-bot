@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from app.bot import actions, registry
+from app.learn import session as learn
 
 ROOT = Path(__file__).resolve().parents[2]
 NL = chr(10)
@@ -18,6 +19,43 @@ def _status_text() -> str:
 HELP = NL.join(["Команды:", "/status — версия и режим", "/instances — экземпляры",
                 "/journal — журнал решений", "/delete, /wipe, /update, /patch — управление",
                 "/help — справка"])
+
+
+def _items(base: Path):
+    return learn.load_items(base / "content" / "items.json")
+
+
+def _current_path(base: Path) -> Path:
+    return base / "data" / "learn_current.json"
+
+
+def _learn_start(base: Path, user: int) -> str:
+    items = _items(base)
+    if not items:
+        return "Контент не найден."
+    picked = learn.pick(str(user), items, path=base / "data" / "learn.db")
+    if not picked:
+        return "На сегодня всё: новых нет, просроченных нет."
+    item = picked[0]
+    _current_path(base).write_text(json.dumps({"user": user, "item": item["id"]}), encoding="utf-8")
+    opts = NL.join(f"{i + 1}) {o}" for i, o in enumerate(item["options"]))
+    return item["q"] + NL + opts + NL + "ответ: /answer номер"
+
+
+def _answer(base: Path, user: int, choice: int) -> str:
+    path = _current_path(base)
+    if not path.exists():
+        return "Нет активного вопроса: /learn"
+    cur = json.loads(path.read_text(encoding="utf-8"))
+    if cur.get("user") != user:
+        return "Это вопрос другого пользователя."
+    item = next((i for i in _items(base) if i["id"] == cur["item"]), None)
+    if not item:
+        return "Вопрос не найден."
+    ok = (choice - 1) == item["correct"]
+    learn.answer(str(user), item["id"], 3 if ok else 1, path=base / "data" / "learn.db")
+    path.unlink()
+    return ("Верно. " if ok else "Неверно. ") + item["why"]
 
 
 def handle(update: dict, root: Path | None = None) -> str | None:
@@ -42,6 +80,13 @@ def handle(update: dict, root: Path | None = None) -> str | None:
             return actions.confirm(base, parts[2])["text"]
         req = actions.request(base, kind)
         return req["text"] + NL + "подтвердить: " + cmd + " confirm " + req["code"]
+    if cmd == "/learn":
+        return _learn_start(base, msg.get("chat", {}).get("id", 0))
+    if cmd == "/answer" and len(parts) > 1 and parts[1].isdigit():
+        return _answer(base, msg.get("chat", {}).get("id", 0), int(parts[1]))
+    if cmd == "/progress":
+        from app.learn import store
+        return f"Ответов всего: {store.count_reviews(str(msg.get('chat', {}).get('id', 0)), path=base / 'data' / 'learn.db')}"
     if cmd == "/journal":
         state = base / "data" / "state.json"
         if not state.exists():
