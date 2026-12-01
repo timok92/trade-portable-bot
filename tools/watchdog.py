@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 LOGS = ROOT / "logs"
 PID = LOGS / "watchdog.pid"
 LOG = LOGS / "watchdog.log"
@@ -63,6 +64,21 @@ def _spawn(args: list[str], log_name: str) -> int:
     return proc.pid
 
 
+def news_stale(hours: float = 12.0) -> bool:
+    """Новости старше N часов — пора обновить. Нет базы — тоже пора."""
+    from datetime import datetime as _dt
+    from app.data import news as news_db
+    rows = news_db.latest(1)
+    if not rows:
+        return True
+    try:
+        stamp = _dt.fromisoformat(rows[0]["ts"].replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    now = _dt.now(stamp.tzinfo)
+    return (now - stamp).total_seconds() / 3600.0 >= hours
+
+
 def check_once(fix: bool = True) -> list[str]:
     """Возвращает список событий. fix=False — только диагностика (для панели/тестов)."""
     LOGS.mkdir(parents=True, exist_ok=True)
@@ -75,6 +91,18 @@ def check_once(fix: bool = True) -> list[str]:
     elif fix:
         pid = _spawn(["app/bot/run.py"], "bot.out")
         events.append(f"бот: поднят (pid {pid})")
+
+    news_stamp = LOGS / "news_fetch.stamp"
+    if news_stale() and fix:
+        last = news_stamp.stat().st_mtime if news_stamp.exists() else 0
+        if time.time() - last > 3600:          # не чаще раза в час, даже если фид падает
+            news_stamp.write_text(datetime.now().isoformat(timespec="seconds"), encoding="utf-8")
+            pid = _spawn(["tools/news_fetch.py"], "news.out")
+            events.append(f"новости: обновление запущено (pid {pid})")
+        else:
+            events.append("новости: ждём следующей попытки (час не прошёл)")
+    elif news_stale():
+        events.append("новости: устарели")
 
     ui_port = int(_cfg()["ports"]["ui"])
     if port_open(ui_port):

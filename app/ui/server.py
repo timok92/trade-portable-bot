@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Локальная панель: дашборд, позиции, журнал, бэктест. Без CDN."""
 from __future__ import annotations
+import html
 import json
 import math
 import os
@@ -10,6 +11,7 @@ import sys
 import traceback
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -289,7 +291,7 @@ def page_control() -> str:
     return _shell("Управление", "/control", body)
 
 
-def page_ai() -> str:
+def page_ai(query: str = "") -> str:
     brain = CONFIG["brain"]
     model = ROOT / brain["model"]
     rag = ROOT / "data" / "news.db"
@@ -304,6 +306,25 @@ def page_ai() -> str:
          "source": "data/news.db"},
     ]
     body = _table(rows, ["what", "value", "source"])
+    if rag.exists():
+        from app.data import news as news_db
+        from app.llm.rag import search as rag_search
+        body += f'<div class="sub" style="margin-top:16px">новостей в базе: {news_db.count()}'
+        last = news_db.latest(1)
+        body += f' · последняя: {(last[0]["ts"] if last else "нет")}</div>'
+        body += ('<form method="get" action="/ai" style="margin:12px 0">'
+                 '<input name="q" value="' + html.escape(query, quote=True) + '" '
+                 'placeholder="например: дивиденды Лукойла" style="padding:8px;width:60%;'
+                 'background:oklch(23% .01 250);color:inherit;border:1px solid oklch(30% .01 250);'
+                 'border-radius:8px"> <button style="padding:8px 14px">Найти</button></form>')
+        if query:
+            hits = rag_search(query, k=5)
+            if hits:
+                body += _table([{"score": h["score"], "ts": h["ts"], "source": h["source"],
+                                 "title": h["title"]} for h in hits],
+                               ["score", "ts", "source", "title"])
+            else:
+                body += '<div class="empty">По запросу ничего: база есть, совпадений нет.</div>'
     body += ('<div class="empty" style="margin-top:16px">Роль модели: разбор новостей, '
              'объяснение решений ядра, диалог. Торговых решений LLM не принимает — '
              'вердикт выносит только risk.evaluate.</div>')
@@ -349,7 +370,11 @@ class Handler(BaseHTTPRequestHandler):
                   "/strategies": page_strategies, "/protections": page_protections,
                   "/control": page_control, "/risk": page_risk, "/ai": page_ai,
                   "/duel": page_duel, "/bets": page_bets}
-        if self.path.startswith("/api/status"):
+        if self.path.startswith("/ai"):
+            q = parse_qs(urlparse(self.path).query).get("q", [""])[0]
+            body = page_ai(q).encode()
+            ctype = "text/html; charset=utf-8"
+        elif self.path.startswith("/api/status"):
             body = json.dumps(status(), ensure_ascii=False).encode()
             ctype = "application/json; charset=utf-8"
         elif self.path in routes:

@@ -70,7 +70,14 @@ A/B `app/core/champion.py` + `tools/duel_run.py`: парное сравнени�
 цикл в dry-run. Запуск: `START_UI.bat`, `START.bat`, `START_BOT.bat` — без установок.
 
 Сторож `tools/watchdog.py` (без админа): pid-файл против двойного запуска, проверка бота и
-порта панели, подъём упавшего, строка в `logs/watchdog.log`; автозапуск — `HKCU\...\Run\TradeWatchdog`.
+порта панели, подъём упавшего, обновление новостей по возрасту (не чаще раза в час),
+строка в `logs/watchdog.log`; автозапуск — `HKCU\...\Run\TradeWatchdog`.
+
+Новости и RAG без модели: `app/data/news.py` (RSS/Atom → SQLite, дедуп по ссылке,
+SSL-фолбэк), `config/news.json` (5 фидов, проверены 02.12.2026), `tools/news_fetch.py`.
+Поиск — `app/llm/rag.py`, BM25 с грубым русским стеммингом (без зависимостей);
+страница `/ai?q=…` и команда `/news <запрос>` в боте. Векторный слой добавится рядом,
+интерфейс `search()` уже общий.
 
 Страница `/risk`: накопленный R против коридора `mean·n ± σ·√n` (SVG без CDN), честное
 «мало данных» при n < 3.
@@ -83,4 +90,4 @@ Paper-цикл `app/core/paper_cycle.py` + `tools/paper_cycle.py` (или `/cycl
 A/B живёт и в цикле: на закрытии каждой сделки считается альтернативный выход
 (`profile.challenger`) и пара уходит в `Duel`, состояние — в `data/state.json`.
 
-Тесты: 92. Коммиты — в `git log`.
+Тесты: 103. Коммиты — в `git log`.

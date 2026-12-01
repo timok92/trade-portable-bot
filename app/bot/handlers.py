@@ -18,6 +18,7 @@ def _status_text() -> str:
 
 
 HELP = NL.join(["Команды:", "/status — версия и режим", "/cycle — прогнать paper-цикл",
+                "/news <запрос> — поиск по базе новостей (RAG)",
                 "/instances — экземпляры", "/journal — журнал решений",
                 "/delete, /wipe, /update, /patch — управление", "/help — справка"])
 
@@ -87,6 +88,16 @@ def handle(update: dict, root: Path | None = None) -> str | None:
         return _status_text()
     if cmd == "/cycle":
         return _run_cycle(base)
+    if cmd == "/news":
+        query = " ".join(parts[1:]).strip()
+        if not query:
+            return "формат: /news дивиденды лукойл"
+        from app.data import news as news_db
+        from app.llm.rag import search as rag_search
+        hits = rag_search(query, k=3)
+        if not hits:
+            return f"По запросу ничего не нашлось (в базе {news_db.count()} новостей)."
+        return NL.join(f"{h['ts'][:16]} · {h['source']} · {h['title']}" for h in hits)
     if cmd == "/instances":
         return registry.list_text(base / "data" / "instances.json")
     if cmd in ("/delete", "/wipe", "/update", "/patch"):
