@@ -95,7 +95,7 @@ def _shell(title, active, body):
     links = [("/", "Дашборд"), ("/positions", "Позиции"), ("/journal", "Журнал"),
              ("/backtest", "Бэктест"), ("/strategies", "Стратегии"),
              ("/protections", "Защиты"), ("/control", "Управление"),
-             ("/ai", "AI-панель"), ("/bets", "Ставки")]
+             ("/ai", "AI-панель"), ("/duel", "A/B"), ("/bets", "Ставки")]
     nav = "".join(f'<a class="{"on" if h == active else ""}" href="{h}">{n}</a>' for h, n in links)
     return f"""<!doctype html><html lang="ru"><meta charset="utf-8">
 <title>{title} — trade-portable</title><style>{CSS}</style>
@@ -246,6 +246,27 @@ def page_ai() -> str:
     return _shell("AI-панель", "/ai", body)
 
 
+def page_duel() -> str:
+    rep = _json(ROOT / "data" / "duel.json", None)
+    if not rep:
+        return _shell("A/B: champion и challenger", "/duel",
+                      '<div class="empty">Отчёта нет: прогоните tools/duel_run.py --store.</div>')
+    rows = []
+    for setup, v in (rep.get("runs") or {}).items():
+        rows.append({"setup": setup, "n": v.get("n"),
+                     "champion_R": v.get("mean_champion"), "challenger_R": v.get("mean_challenger"),
+                     "diff_R": v.get("diff"),
+                     "CI": f"{v.get('ci_low')} … {v.get('ci_high')}",
+                     "вердикт": v.get("verdict")})
+    body = (f'<div class="sub">отчёт от {rep.get("ts", "нет даты")} · '
+            f'издержки {rep.get("cost_r")}R · сигналы общие, выходы разные</div>')
+    body += _table(rows, ["setup", "n", "champion_R", "challenger_R", "diff_R", "CI", "вердикт"])
+    body += ('<div class="empty" style="margin-top:16px">Парная разница и её 95 % '
+             'интервал: вердикт только при интервале целиком выше маржи и n ≥ 30; '
+             'промоушен дополнительно требует PBO ≤ 0,2 и DSR ≥ 0,95.</div>')
+    return _shell("A/B: champion и challenger", "/duel", body)
+
+
 page = page_dashboard  # обратная совместимость
 
 
@@ -254,7 +275,8 @@ class Handler(BaseHTTPRequestHandler):
         routes = {"/": page_dashboard, "/positions": page_positions,
                   "/journal": page_journal, "/backtest": page_backtest,
                   "/strategies": page_strategies, "/protections": page_protections,
-                  "/control": page_control, "/ai": page_ai, "/bets": page_bets}
+                  "/control": page_control, "/ai": page_ai, "/duel": page_duel,
+                  "/bets": page_bets}
         if self.path.startswith("/api/status"):
             body = json.dumps(status(), ensure_ascii=False).encode()
             ctype = "application/json; charset=utf-8"

@@ -4,11 +4,11 @@ import urllib.request
 
 from app.ui import server as ui
 from app.ui.server import (page, page_ai, page_backtest, page_bets, page_control,
-                           page_dashboard, page_journal, page_positions,
+                           page_dashboard, page_duel, page_journal, page_positions,
                            page_protections, page_strategies, serve, status)
 
 PAGES = ("/", "/positions", "/journal", "/backtest", "/strategies",
-         "/protections", "/control", "/ai", "/bets")
+         "/protections", "/control", "/ai", "/duel", "/bets")
 
 
 def test_status_and_pages():
@@ -20,7 +20,8 @@ def test_status_and_pages():
     assert "Нет данных" in page_journal()
     assert "не запускался" in page_backtest()
     assert "18+" in page_bets()
-    for html in (page_strategies(), page_control(), page_ai(), page_protections()):
+    assert "champion" in page_duel()
+    for html in (page_strategies(), page_control(), page_ai(), page_protections(), page_duel()):
         assert "trade-portable" in html and "</html>" in html
 
 
