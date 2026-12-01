@@ -46,6 +46,25 @@ def test_control_shows_killswitch_state():
     assert "Kill-switch" in page_control()
 
 
+def test_ai_page_answers_with_brain(monkeypatch):
+    import app.llm.client as brain
+    monkeypatch.setattr(brain, "ask", lambda *a, **k: {"text": "ответ", "tokens": 3,
+                                                        "seconds": 0.5, "tok_s": 6.0})
+    html = page_ai("", "что по санкциям?")
+    assert "ответ" in html and "ток/с" in html
+
+
+def test_ai_page_reports_brain_offline(monkeypatch):
+    import app.llm.client as brain
+
+    def boom(*a, **k):
+        raise brain.BrainError("мозг недоступен: OSError")
+
+    monkeypatch.setattr(brain, "ask", boom)
+    html = page_ai("", "вопрос")
+    assert "Мозг не ответил" in html and "START_BRAIN" in html
+
+
 def test_risk_page_is_honest_about_small_n():
     html = page_risk()
     assert "Риск-профиль" in html

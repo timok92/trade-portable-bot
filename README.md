@@ -73,6 +73,14 @@ A/B `app/core/champion.py` + `tools/duel_run.py`: парное сравнени�
 порта панели, подъём упавшего, обновление новостей по возрасту (не чаще раза в час),
 строка в `logs/watchdog.log`; автозапуск — `HKCU\...\Run\TradeWatchdog`.
 
+Мозг: `llama/llama-server.exe` (CUDA-сборка из `10-jarvis/media/llama-cuda`) +
+`models/Huihui-Qwen3-8B-abliterated-v2.Q4_K_S.gguf` (4,5 ГБ, ctx 8192, `-ngl 99`).
+Замер на нашем железе: **31–37 ток/с**, загрузка модели ~13 с; сервер — `START_BRAIN.bat`,
+порт 8790, OpenAI-совместимый. Клиент — `app/llm/client.py` (только stdlib, срезает
+`<think>`, при недоступности бросает `BrainError`). Роль: объяснение решений и вопросы
+по нашей базе — торговых рекомендаций не даёт (запрет в системном промпте).
+Входы: страница `/ai` (два поля: поиск и вопрос) и команда `/ai <вопрос>` в боте.
+
 Новости и RAG без модели: `app/data/news.py` (RSS/Atom → SQLite, дедуп по ссылке,
 SSL-фолбэк), `config/news.json` (5 фидов, проверены 02.12.2026), `tools/news_fetch.py`.
 Поиск — `app/llm/rag.py`, BM25 с грубым русским стеммингом (без зависимостей);
@@ -90,4 +98,8 @@ Paper-цикл `app/core/paper_cycle.py` + `tools/paper_cycle.py` (или `/cycl
 A/B живёт и в цикле: на закрытии каждой сделки считается альтернативный выход
 (`profile.challenger`) и пара уходит в `Duel`, состояние — в `data/state.json`.
 
-Тесты: 103. Коммиты — в `git log`.
+Комплект с мозгом: `python tools/make_portable.py --with-model` → `dist/trade-portable`
+**5,5 ГБ** (python + pyarrow + `llama/` + GGUF); самопроверка включает живой HTTP 200 из
+комплекта. Мозг проверен запуском **из комплекта** на 8790.
+
+Тесты: 113. Коммиты — в `git log`.

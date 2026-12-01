@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -53,7 +54,7 @@ def _install(python_dir: Path, packages) -> None:
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
 
 
-def build(zip_packages: bool = False) -> Path:
+def build(with_model: bool = False) -> Path:
     zip_path = _download(PY_URL, CACHE / f"python-{PY_VER}-embed-amd64.zip")
     if DIST.exists():
         shutil.rmtree(DIST)
@@ -73,6 +74,18 @@ def build(zip_packages: bool = False) -> Path:
             shutil.copy2(src, DIST / name)
     for folder in ("data", "logs", "models", "keys"):
         (DIST / folder).mkdir(exist_ok=True)
+    engine = ROOT / "llama"
+    if engine.is_dir():
+        shutil.copytree(engine, DIST / "llama",
+                        ignore=shutil.ignore_patterns("*.log"))
+    if with_model:
+        for gguf in (ROOT / "models").glob("*.gguf"):
+            shutil.copy2(gguf, DIST / "models" / gguf.name)
+    cfg = json.loads((ROOT / "config" / "app.json").read_text(encoding="utf-8"))
+    (DIST / "START_BRAIN.bat").write_text(
+        "@echo off\r\ncd /d %~dp0\r\nstart \"\" /min llama\\llama-server.exe "
+        f"-m {cfg['brain']['model']} --host 127.0.0.1 --port {cfg['ports']['brain']} "
+        f"-c {cfg['brain']['ctx']} -ngl 99 --no-webui\r\n", encoding="ascii")
     (DIST / "keys" / "README.txt").write_text(
         "Ключи только здесь, файл keys.env. В репозиторий и в архив не попадают.\n",
         encoding="utf-8")
@@ -131,8 +144,9 @@ def main() -> int:
     ap = argparse.ArgumentParser(prog="make_portable")
     ap.add_argument("--smoke-only", action="store_true")
     ap.add_argument("--zip", action="store_true")
+    ap.add_argument("--with-model", action="store_true", help="включить GGUF в комплект")
     args = ap.parse_args()
-    dist = DIST if args.smoke_only else build()
+    dist = DIST if args.smoke_only else build(args.with_model)
     bad = smoke(dist)
     if args.zip and not bad:
         shutil.make_archive(str(DIST), "zip", root_dir=DIST)

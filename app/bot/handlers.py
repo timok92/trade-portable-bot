@@ -19,6 +19,7 @@ def _status_text() -> str:
 
 HELP = NL.join(["Команды:", "/status — версия и режим", "/cycle — прогнать paper-цикл",
                 "/news <запрос> — поиск по базе новостей (RAG)",
+                "/ai <вопрос> — спросить локальный мозг (с цитатами из базы)",
                 "/instances — экземпляры", "/journal — журнал решений",
                 "/delete, /wipe, /update, /patch — управление", "/help — справка"])
 
@@ -98,6 +99,18 @@ def handle(update: dict, root: Path | None = None) -> str | None:
         if not hits:
             return f"По запросу ничего не нашлось (в базе {news_db.count()} новостей)."
         return NL.join(f"{h['ts'][:16]} · {h['source']} · {h['title']}" for h in hits)
+    if cmd == "/ai":
+        question = " ".join(parts[1:]).strip()
+        if not question:
+            return "формат: /ai что нового по санкциям?"
+        from app.llm import client as brain, rag
+        state = json.loads((base / "data" / "state.json").read_text(encoding="utf-8")) \
+            if (base / "data" / "state.json").exists() else {}
+        try:
+            res = brain.ask(question, rag.search(question, k=4), state, max_tokens=280)
+        except brain.BrainError as exc:
+            return f"Мозг не ответил: {exc}. Запуск: START_BRAIN.bat"
+        return f"{res['text']}{NL}({res['tok_s']} ток/с)"
     if cmd == "/instances":
         return registry.list_text(base / "data" / "instances.json")
     if cmd in ("/delete", "/wipe", "/update", "/patch"):

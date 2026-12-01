@@ -291,7 +291,7 @@ def page_control() -> str:
     return _shell("Управление", "/control", body)
 
 
-def page_ai(query: str = "") -> str:
+def page_ai(query: str = "", ask: str = "") -> str:
     brain = CONFIG["brain"]
     model = ROOT / brain["model"]
     rag = ROOT / "data" / "news.db"
@@ -314,9 +314,27 @@ def page_ai(query: str = "") -> str:
         body += f' · последняя: {(last[0]["ts"] if last else "нет")}</div>'
         body += ('<form method="get" action="/ai" style="margin:12px 0">'
                  '<input name="q" value="' + html.escape(query, quote=True) + '" '
-                 'placeholder="например: дивиденды Лукойла" style="padding:8px;width:60%;'
+                 'placeholder="поиск по новостям, например: дивиденды" style="padding:8px;width:38%;'
                  'background:oklch(23% .01 250);color:inherit;border:1px solid oklch(30% .01 250);'
-                 'border-radius:8px"> <button style="padding:8px 14px">Найти</button></form>')
+                 'border-radius:8px"> <button style="padding:8px 14px">Найти</button>'
+                 '</form>')
+        body += ('<form method="get" action="/ai" style="margin:0 0 12px">'
+                 '<input name="ask" value="' + html.escape(ask, quote=True) + '" '
+                 'placeholder="вопрос к мозгу, например: что нового по санкциям?" '
+                 'style="padding:8px;width:60%;background:oklch(23% .01 250);color:inherit;'
+                 'border:1px solid oklch(30% .01 250);border-radius:8px"> '
+                 '<button style="padding:8px 14px">Спросить</button></form>')
+        if ask:
+            from app.llm import client as brain
+            rows_ctx = rag_search(ask, k=4)
+            try:
+                res = brain.ask(ask, rows_ctx, _load_state() or {})
+                body += (f'<div class="card" style="margin-bottom:12px"><div class="k">мозг · '
+                         f'{res["tokens"]} ток · {res["tok_s"]} ток/с · {res["seconds"]} с</div>'
+                         f'<div style="margin-top:8px;white-space:pre-wrap">{html.escape(res["text"])}</div></div>')
+            except brain.BrainError as exc:
+                body += (f'<div class="empty">Мозг не ответил: {html.escape(str(exc))}. '
+                         f'Сервер поднимается файлом START_BRAIN.bat.</div>')
         if query:
             hits = rag_search(query, k=5)
             if hits:
@@ -371,8 +389,8 @@ class Handler(BaseHTTPRequestHandler):
                   "/control": page_control, "/risk": page_risk, "/ai": page_ai,
                   "/duel": page_duel, "/bets": page_bets}
         if self.path.startswith("/ai"):
-            q = parse_qs(urlparse(self.path).query).get("q", [""])[0]
-            body = page_ai(q).encode()
+            params = parse_qs(urlparse(self.path).query)
+            body = page_ai(params.get("q", [""])[0], params.get("ask", [""])[0]).encode()
             ctype = "text/html; charset=utf-8"
         elif self.path.startswith("/api/status"):
             body = json.dumps(status(), ensure_ascii=False).encode()

@@ -40,6 +40,19 @@ def test_cycle_command_is_wired(monkeypatch, tmp_path):
     assert "цикл" in h.handle(upd(6, "/cycle"), root=tmp_path)
 
 
+def test_ai_command_returns_answer_or_offline_text(monkeypatch, tmp_path):
+    import app.llm.client as brain
+    monkeypatch.setattr(brain, "ask", lambda *a, **k: {"text": "короткий ответ",
+                                                        "tokens": 2, "seconds": 0.1, "tok_s": 20.0})
+    assert "короткий ответ" in handle(upd(7, "/ai что нового?"), root=tmp_path)
+
+    def boom(*a, **k):
+        raise brain.BrainError("мозг недоступен: OSError")
+
+    monkeypatch.setattr(brain, "ask", boom)
+    assert "START_BRAIN" in handle(upd(8, "/ai что нового?"), root=tmp_path)
+
+
 def test_registry_dedup(tmp_path):
     path = tmp_path / "instances.json"
     registry.register("i1", "1.0", "local", path=path)
