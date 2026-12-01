@@ -104,7 +104,28 @@ def check_once(fix: bool = True) -> list[str]:
     elif news_stale():
         events.append("новости: устарели")
 
-    ui_port = int(_cfg()["ports"]["ui"])
+    cfg = _cfg()
+    brain_port = int(cfg["ports"]["brain"])
+    if port_open(brain_port):
+        events.append(f"мозг: слушает {brain_port}")
+    elif fix:
+        engine = ROOT / cfg["brain"].get("engine", "llama/llama-server.exe")
+        model = ROOT / cfg["brain"]["model"]
+        if engine.exists() and model.exists():
+            out = (LOGS / "brain.out").open("a", encoding="utf-8")
+            proc = subprocess.Popen(
+                [str(engine), "-m", str(model), "--host", "127.0.0.1",
+                 "--port", str(brain_port), "-c", str(cfg["brain"]["ctx"]),
+                 "-ngl", "99", "--no-webui"],
+                cwd=str(ROOT), stdout=out, stderr=subprocess.STDOUT,
+                creationflags=NO_WINDOW)
+            events.append(f"мозг: поднят (pid {proc.pid})")
+        else:
+            events.append("мозг: не поднят — нет файла движка или модели")
+    else:
+        events.append("мозг: не слушает")
+
+    ui_port = int(cfg["ports"]["ui"])
     if port_open(ui_port):
         events.append(f"панель: слушает {ui_port}")
     elif fix:
