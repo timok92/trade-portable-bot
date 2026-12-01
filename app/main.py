@@ -9,6 +9,7 @@ sys.path.insert(0, str(ROOT))
 
 from app.core import killswitch, ports        # noqa: E402
 from app.core.identity import Identity          # noqa: E402
+from app.core import updater                      # noqa: E402
 from app.core.log import log                   # noqa: E402
 
 CONFIG = ROOT / "config" / "app.json"
@@ -44,6 +45,10 @@ def cmd_selftest() -> int:
 
 
 def cmd_run() -> int:
+    if updater.should_rollback(ROOT):
+        print("два неудачных старта подряд — откат на .bak")
+        updater.rollback(ROOT)
+    updater.boot_mark(ROOT)
     cfg = load_config()
     busy = ports.busy(cfg["ports"])
     if busy:
@@ -57,6 +62,7 @@ def cmd_run() -> int:
 
     signal.signal(signal.SIGINT, _stop)
     signal.signal(signal.SIGTERM, _stop)
+    updater.boot_mark(ROOT, ok=True)
     log("start", ports=cfg["ports"])
     n = 0
     while running and not killswitch.stopped():
