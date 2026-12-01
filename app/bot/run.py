@@ -2,7 +2,12 @@
 """Long polling: offset, фильтр allowed_ids, регистрация экземпляра при старте."""
 from __future__ import annotations
 import json
+import sys
 from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parents[2]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
 
 from app.bot import env as bot_env, registry
 from app.bot.handlers import handle
@@ -77,6 +82,13 @@ def main(argv=None) -> int:
         return 1
     from app.bot.client import TelegramAPI
     api = TelegramAPI(token)
+    try:
+        api.drop_webhook()
+        me = api.get_me()
+        print("бот:", me.get("username"), "| id:", me.get("id"))
+    except Exception as exc:
+        print("telegram недоступен:", exc.__class__.__name__)
+        return 2
     runner = BotRunner(api, bot_env.allowed_ids())
     runner.register_self()
     print("бот запущен")

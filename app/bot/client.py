@@ -25,6 +25,12 @@ class TelegramAPI:
             payload["offset"] = offset
         return self._call("getUpdates", payload).get("result", [])
 
+    def get_me(self) -> dict:
+        return self._call("getMe", {}).get("result", {})
+
+    def drop_webhook(self) -> dict:
+        return self._call("deleteWebhook", {"drop_pending_updates": False})
+
     def send(self, chat_id: int, text: str) -> dict:
         return self._call("sendMessage", {"chat_id": chat_id, "text": text[:4096],
                                           "disable_web_page_preview": True})
