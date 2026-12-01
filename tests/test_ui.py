@@ -8,6 +8,7 @@ from app.ui.server import page, serve, status
 def test_status_and_page():
     s = status()
     assert s["project"] == "trade-portable" and "version" in s
+    assert "data_rows" in s
     html = page()
     assert "Трейдинг" in html and "Позиции" in html and "oklch" in html
 

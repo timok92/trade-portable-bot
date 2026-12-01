@@ -6,14 +6,17 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from app.data import store
+
 ROOT = Path(__file__).resolve().parents[2]
 VERSION = json.loads((ROOT / "config" / "app.json").read_text(encoding="utf-8"))["version"]
 
 
 def status() -> dict:
+    data = store.summary()
     return {"project": "trade-portable", "version": VERSION, "state": "paper",
             "positions": 0, "trades_today": 0, "drawdown_pct": 0.0,
-            "data_ts": None, "note": "данные ещё не подключены"}
+            "data_files": data["files"], "data_rows": data["rows"], "data_ts": data["last"]}
 
 
 def page() -> str:
@@ -26,7 +29,7 @@ body{{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sa
 main{{max-width:960px;margin:0 auto;padding:32px 24px}}
 h1{{font-size:20px;font-weight:600;margin:0 0 4px}}
 .sub{{color:var(--muted);font-size:13px;margin-bottom:24px}}
-.grid{{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px}}
 .card{{background:var(--panel);border-radius:12px;padding:16px}}
 .k{{color:var(--muted);font-size:13px}}
 .v{{font-size:28px;font-weight:600;margin-top:4px}}
@@ -34,11 +37,12 @@ h1{{font-size:20px;font-weight:600;margin:0 0 4px}}
 </style>
 <main>
 <h1>Трейдинг — локальная панель</h1>
-<div class="sub">версия {s['version']} · режим {s['state']} · данные: нет</div>
+<div class="sub">версия {s['version']} · режим {s['state']} · данные: {s['data_rows']} строк, последний бар {s['data_ts'] or 'нет'}</div>
 <div class="grid">
 <div class="card"><div class="k">Позиции</div><div class="v">{s['positions']}</div></div>
 <div class="card"><div class="k">Сделок сегодня</div><div class="v">{s['trades_today']}</div></div>
 <div class="card"><div class="k">Просадка</div><div class="v">{s['drawdown_pct']:.1f}%</div></div>
+<div class="card"><div class="k">Баров данных</div><div class="v">{s['data_rows']}</div></div>
 </div>
 <div class="note">Ноль ≠ «нет данных»: пока данных нет, значения не показываются как факт.</div>
 </main></html>"""

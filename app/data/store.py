@@ -78,3 +78,20 @@ def verify() -> list[str]:
         elif _sha(path) != item["sha256"]:
             bad.append(f"хэш {item['file']}")
     return bad
+
+
+def summary() -> dict:
+    """Сводка склада: файлов, строк, последний бар."""
+    manifest = ROOT / "data" / "manifest.json"
+    if not manifest.exists():
+        return {"files": 0, "rows": 0, "last": None}
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    rows = sum(f["rows"] for f in data["files"])
+    last = None
+    for path in DATA.rglob("candles.*"):
+        for r in (pq.read_table(path).to_pylist() if path.suffix == ".parquet" and HAS_PARQUET
+                  else [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]):
+            d = r["date"]
+            d = d if isinstance(d, str) else d.isoformat()
+            last = max(last or d, d)
+    return {"files": len(data["files"]), "rows": rows, "last": last}
