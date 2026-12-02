@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: trade-portable-bot
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_ALLOWED_IDS
+        sync: false
+      - key: BOT_WEBHOOK_SECRET
+        generateValue: true

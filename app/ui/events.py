@@ -83,7 +83,9 @@ def render(ctx: dict) -> str:
     payout_html = (f'<div class="sub" style="margin-top:8px">выплата при {ctx.get("stake")}: '
                    f'<b>{payout}</b></div>' if payout else "")
 
-    return ('<div class="strip">' + "".join(chips) + '</div>'
+    src = ctx.get("source") or ""
+    head = f'<div class="sub">источник: {html.escape(src)}</div>' if src else ""
+    return (head + '<div class="strip">' + "".join(chips) + '</div>'
             '<div class="grid" style="grid-template-columns:1fr 320px;align-items:start">'
             f'<div>{"".join(cards) or "<div class=\'empty\'>Событий нет: источник не ответил.</div>"}</div>'
             '<div class="card"><div class="k">Купон</div>'

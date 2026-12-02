@@ -162,8 +162,8 @@ def _shell(title, active, body):
     s = status()
     groups = [
         ("Обзор", [("/", "Дашборд"), ("/chart", "Терминал")]),
-        ("Анализ", [("/dom", "Стакан/лента"), ("/news", "Новости"),
-                    ("/drift", "Дрейф"), ("/risk", "Риск"), ("/ai", "AI")]),
+        ("Анализ", [("/dom", "Стакан/лента"), ("/drift", "Дрейф"),
+                    ("/risk", "Риск"), ("/ai", "AI")]),
         ("Торговля", [("/positions", "Позиции"), ("/journal", "Журнал"),
                       ("/backtest", "Бэктест"), ("/protections", "Защиты"),
                       ("/strategies", "Профили"), ("/duel", "A/B")]),
@@ -219,6 +219,13 @@ def page_dashboard() -> str:
         "limits": CONFIG["limits"],
         "deposit": (CONFIG.get("paper") or {}).get("deposit", 100000),
     })
+    body += ('<div class="grid" style="margin-top:16px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">'
+             '<a class="card" href="/chart" style="text-decoration:none;color:inherit">'
+             '<div class="k">Терминал</div><div class="v">График · стакан · заявка</div></a>'
+             '<a class="card" href="/events" style="text-decoration:none;color:inherit">'
+             '<div class="k">События</div><div class="v">Линия · купон</div></a>'
+             '<a class="card" href="/journal" style="text-decoration:none;color:inherit">'
+             '<div class="k">Журнал</div><div class="v">Сделки и P&L</div></a></div>')
     return _shell("Трейдинг — локальная панель", "/", body)
 
 
@@ -506,16 +513,27 @@ def page_terminal(ticker: str = "", note: str = "") -> str:
 
 
 def page_events(sid: str, league: str = "", stake: float | None = None) -> str:
+    rows, source = [], ""
     try:
         rows = liveodds.live_moneyline(20)
+        source = "Pinnacle (live)" if rows else ""
     except Exception:
         rows = []
+    if not rows:                      # фолбэк: наш архив закрывающих кэфов
+        try:
+            sample = lines.sample(12)
+            rows = [{"start": f"{r['date']} 00:00", "league": r["league"],
+                     "home": r["match"].split(" — ")[0], "away": r["match"].split(" — ")[-1],
+                     "odds": [r["h"], r["d"], r["a"]]} for r in sample if r.get("h")]
+            source = "архив football-data (live недоступен)"
+        except Exception:
+            rows = []
     legs = coupon.legs(sid)
     total = coupon.total_odds(sid) if legs else 0.0
     payout = coupon.payout(sid, stake) if (legs and stake) else None
     return events_view.render({"events": rows, "league": league, "sid": sid,
                                "coupon": legs, "total_odds": total,
-                               "stake": stake, "payout": payout})
+                               "stake": stake, "payout": payout, "source": source})
 
 
 def page_bets() -> str:
