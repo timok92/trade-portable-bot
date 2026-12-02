@@ -64,6 +64,21 @@ def _spawn(args: list[str], log_name: str) -> int:
     return proc.pid
 
 
+def brain_state(port: int, timeout: float = 1.0) -> str:
+    """ready | loading | down. Порт может слушать, пока модель ещё грузится."""
+    import json as _json
+    import urllib.error
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=timeout) as r:
+            data = _json.loads(r.read())
+        return "ready" if not data.get("error") else "loading"
+    except urllib.error.HTTPError:
+        return "loading"
+    except (OSError, ValueError):
+        return "down"
+
+
 def news_stale(hours: float = 12.0) -> bool:
     """Новости старше N часов — пора обновить. Нет базы — тоже пора."""
     from datetime import datetime as _dt
@@ -120,8 +135,11 @@ def check_once(fix: bool = True) -> list[str]:
 
     cfg = _cfg()
     brain_port = int(cfg["ports"]["brain"])
-    if port_open(brain_port):
-        events.append(f"мозг: слушает {brain_port}")
+    state = brain_state(brain_port) if port_open(brain_port) else "down"
+    if state == "ready":
+        events.append(f"мозг: готов ({brain_port})")
+    elif state == "loading":
+        events.append(f"мозг: загружается ({brain_port})")
     elif fix:
         engine = ROOT / cfg["brain"].get("engine", "llama/llama-server.exe")
         model = ROOT / cfg["brain"]["model"]
