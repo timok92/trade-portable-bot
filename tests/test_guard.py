@@ -8,8 +8,8 @@ def test_password_and_thresholds(tmp_path):
     assert g.check("secret123")["action"] == "ok"
     for _ in range(4):
         assert g.check("bad")["action"] == "deny"
-    assert g.check("bad")["action"] == "alert"
-    assert g.check("bad")["action"] == "alert"
+    assert g.check("bad")["action"] == "alert"      # тревога ровно на пятой
+    assert g.check("bad")["action"] == "deny"        # шестая — без повторного спама
     res = g.check("bad")
     assert res["action"] in ("block", "wipe") and res["attempts"] == 7
     assert g.check("secret123")["action"] == "locked"

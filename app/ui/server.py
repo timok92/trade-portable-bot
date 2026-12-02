@@ -163,8 +163,32 @@ def _num(value, unit: str = "") -> str:
     return "нет данных" if value is None else f"{value}{unit}"
 
 
+def _capital_line() -> str:
+    """Капитал на каждой странице: тестовый и реальный раздельно, с переходом в настройки."""
+    acc = accounts.load()
+    paper = (_load_state() or {}).get("equity")
+    real = acc["real"]
+    real_txt = ("не подключён" if not real["connected"]
+                else f"{real['balance']:,.0f} {real['currency']}".replace(",", " "))
+    paper_txt = "нет данных" if paper is None else f"{paper:,.0f}".replace(",", " ")
+    return (f'<div class="sub" style="margin:-4px 0 10px">капитал paper: <b>{paper_txt}</b> · '
+            f'реальный: <b>{html.escape(real_txt)}</b> · '
+            f'<a href="/settings?tab=trade">настроить</a></div>')
+
+
 def _shell(title, active, body):
     s = status()
+    stop_now = s["stop"]
+    brain_now = "готов" if _probe(CONFIG["ports"]["brain"]) else "не поднят"
+    bot_now = "нет данных"
+    _pid = ROOT / "logs" / "bot.pid"
+    if _pid.exists():
+        try:
+            bot_now = "жив" if _pid_alive(int(_pid.read_text(encoding="utf-8").strip())) else "не отвечает"
+        except ValueError:
+            pass
+    data_now = dash.msk(s["data_ts"]) if s.get("data_ts") else "нет"
+    checked_now = dash.msk(s.get("checked"))
     groups = [
         ("Обзор", [("/", "Дашборд"), ("/chart", "Терминал")]),
         ("Анализ", [("/dom", "Стакан/лента"), ("/drift", "Дрейф"),
@@ -187,17 +211,28 @@ def _shell(title, active, body):
     return f"""<!doctype html><html lang="ru"><meta charset="utf-8">
 <title>{title} — trade-portable</title><style>{CSS}</style>
 <main><h1>{title}</h1>
+<input type="checkbox" id="gstripToggle" hidden>
+<label for="gstripToggle" title="Свернуть/развернуть панель состояния" style="display:inline-block;
+  margin:0 0 8px;padding:3px 9px;border:1px solid var(--line);border-radius:8px;cursor:pointer;
+  font-size:12px">▾ статусы</label>
+<div class="gstrip">
+  <span class="pill {'crit' if stop_now else 'ok'}">торги: {'ОСТАНОВЛЕНЫ' if stop_now else 'разрешены'}</span>
+  <span class="pill">мозг: {brain_now}</span>
+  <span class="pill">бот: {bot_now}</span>
+  <span class="pill">данные: {data_now}</span>
+  <span class="pill">сводка: {checked_now}</span>
+</div>
+<style>#gstripToggle:checked ~ .gstrip{{display:none}}
+.gstrip{{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}}</style>
+{_capital_line()}
 <div class="sub">версия {s['version']} · режим {s['state']} · данные: {s['data_rows']} строк,
 последний бар {s['data_ts'] or 'нет'} · сводка на {s['checked']} UTC</div>
-<button id="sideToggle" title="Свернуть/развернуть меню"
-  style="position:fixed;top:8px;left:8px;z-index:70;background:oklch(25% .01 250);
-  border:1px solid oklch(35% .01 250);color:inherit;border-radius:8px;padding:4px 9px;
-  cursor:pointer">☰</button>
-<div class="side" id="side"><nav>{nav}</nav></div>{body}</main>
-<script>(function(){{var s=document.getElementById('side'),b=document.getElementById('sideToggle');
-if(localStorage.getItem('side')==='off'){{s.style.display='none';}}
-b.onclick=function(){{var hidden=s.style.display==='none';s.style.display=hidden?'block':'none';
-localStorage.setItem('side',hidden?'on':'off');}};}})();</script>
+<input type="checkbox" id="navToggle" hidden>
+<label for="navToggle" title="Свернуть/развернуть меню" style="display:inline-block;
+  margin:0 0 10px;padding:4px 10px;border:1px solid var(--line);border-radius:8px;
+  cursor:pointer;font-size:13px">☰ меню</label>
+<div class="side" id="side"><nav>{nav}</nav></div>
+<style>#navToggle:checked ~ .side{{display:none}}</style>{body}</main>
 <script>
 document.addEventListener('keydown', function (e) {{
   if (!e.altKey) return;

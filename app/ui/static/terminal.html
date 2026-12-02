@@ -122,9 +122,10 @@
 <body>
 <div id="gpbar" style="display:flex;gap:10px;align-items:center;padding:4px 10px;
   background:#11161d;border-bottom:1px solid var(--border);font-size:12px;color:var(--muted)">
-  <button id="gpToggle" title="Свернуть панель разделов"
+  <input type="checkbox" id="gpToggle" hidden>
+  <label for="gpToggle" title="Свернуть панель разделов"
     style="background:#1c2129;border:1px solid var(--border);color:inherit;border-radius:6px;
-    padding:2px 8px;cursor:pointer">☰</button>
+    padding:2px 8px;cursor:pointer">☰</label>
   <span id="gpLinks">
     <a href="/" style="color:#58a6ff;text-decoration:none">Обзор</a> ·
     <a href="/dom" style="color:#58a6ff;text-decoration:none">Стакан</a> ·
@@ -133,10 +134,7 @@
     <a href="/settings" style="color:#58a6ff;text-decoration:none">Настройки</a>
   </span>
 </div>
-<script>(function(){var l=document.getElementById('gpLinks'),b=document.getElementById('gpToggle');
-if(localStorage.getItem('gpbar')==='off'){l.style.display='none';}
-b.onclick=function(){var hidden=l.style.display==='none';l.style.display=hidden?'inline':'none';
-localStorage.setItem('gpbar',hidden?'on':'off');};})();</script>
+<style>#gpToggle:checked ~ #gpLinks{display:none}</style>
 
 <!-- ================= 1. ШАПКА: контекст (что смотрю) ================= -->
 <div id="header">

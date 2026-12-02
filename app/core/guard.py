@@ -70,7 +70,7 @@ class Guard:
         if n >= ACTION_AT:
             data["locked"] = True
             action = "wipe" if kind == "copy" else "block"
-        elif n >= ALERT_AT:
+        elif n == ALERT_AT:          # ровно на пятой: дальше не спамим, 7-я блокирует
             action = "alert"
         else:
             action = "deny"
