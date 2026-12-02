@@ -98,7 +98,38 @@ def main() -> int:
         if code not in (200, 303):
             problems.append(f"ссылка {link}: {code}")
 
+    # --- смысловые проверки: кнопка должна менять состояние, а не просто отвечать 200 ---
+    def form_post(action, payload):
+        data = urllib.parse.urlencode(payload).encode()
+        return op.open(base + action, data=data, timeout=60).read().decode()
+
+    low = form_post("/bet", {"event": "audit-low", "odds": "2.0", "fair": "0.45"})
+    checked += 1
+    if "не записано" not in low:
+        problems.append("ставка с EV<3% должна быть отклонена")
+
+    good = form_post("/bet", {"event": "audit-good", "odds": "3.0", "fair": "0.5"})
+    checked += 1
+    if "записано" not in good:
+        problems.append("ставка с EV>=3% должна записываться")
+
+    form_post("/coupon/add", {"event": "audit — match", "outcome": "1", "odd": "2.0"})
+    page = op.open(base + "/events?stake=1000", timeout=120).read().decode()
+    checked += 1
+    if "итоговый кэф" not in page:
+        problems.append("купон не показывает итоговый кэф после добавления")
+
+    before = op.open(base + "/learn", timeout=30).read().decode()
+    form_post("/learn/answer", {"item": "q1", "rating": "3"})
+    after = op.open(base + "/learn", timeout=30).read().decode()
+    checked += 1
+    if before == after:
+        problems.append("ответ обучения не изменил состояние карточек")
+
+
     for action in sorted(forms):
+        if action == "/logout":
+            continue                      # выход проверяем в конце, иначе рушит сессию
         payload = SAFE_POST.get(action, {})
         data = urllib.parse.urlencode(payload).encode() if payload else b""
         try:
@@ -112,6 +143,19 @@ def main() -> int:
         checked += 1
         if code not in (200, 303):
             problems.append(f"форма {action}: {code}")
+
+    try:
+        r = op.open(base + "/logout", data=b"", timeout=30)
+        checked += 1
+        if r.status not in (200, 303):
+            problems.append(f"/logout: {r.status}")
+        page = op.open(base + "/", timeout=30).read().decode()
+        if "Первый запуск" in page or "Вход" in page:
+            pass
+        else:
+            problems.append("после /logout страница остаётся доступной")
+    except Exception as exc:                 # noqa: BLE001
+        problems.append(f"/logout: {type(exc).__name__}")
 
     srv.shutdown()
     print(f"проверено: {checked} · проблем: {len(problems)}")
