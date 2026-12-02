@@ -163,7 +163,7 @@ def _num(value, unit: str = "") -> str:
     return "нет данных" if value is None else f"{value}{unit}"
 
 
-def _capital_line() -> str:
+def _capital_line_disabled() -> str:
     """Капитал на каждой странице: тестовый и реальный раздельно, с переходом в настройки."""
     acc = accounts.load()
     paper = (_load_state() or {}).get("equity")
@@ -178,12 +178,14 @@ def _capital_line() -> str:
 
 _LEFT_CSS = """
 .sidebar{position:fixed;left:0;top:0;bottom:0;width:208px;overflow:auto;
-  background:oklch(20% .01 250);border-right:1px solid oklch(30% .01 250);padding:44px 0 12px}
-.sidebar .navgroup{display:flex;flex-direction:column;gap:2px;margin-bottom:10px}
-.sidebar .navlabel{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;
-  color:oklch(55% .01 250);padding:6px 14px 2px}
-.sidebar a{display:block;padding:6px 14px;color:inherit;text-decoration:none;
-  font-size:13.5px;border:0 !important;border-radius:0 !important;background:none !important}
+  background:oklch(20% .01 250);border-right:1px solid oklch(30% .01 250);
+  padding:44px 0 12px;display:block !important;gap:0 !important;flex-wrap:nowrap !important}
+.sidebar .navgroup{display:block !important;margin:0 0 8px;padding:0}
+.sidebar .navlabel{display:block;font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;
+  color:oklch(55% .01 250);padding:12px 16px 4px;text-align:left}
+.sidebar a{display:block !important;width:100%;box-sizing:border-box;padding:6px 14px !important;
+  margin:0 !important;color:inherit;text-decoration:none;font-size:13.5px;
+  border:0 !important;border-radius:0 !important;background:none !important;text-align:left}
 .sidebar a.on{background:oklch(28% .01 250) !important;font-weight:600}
 .sidebar a:hover{background:oklch(26% .01 250)}
 .sidebar a.on{background:oklch(28% .01 250);font-weight:600}
@@ -194,8 +196,10 @@ _LEFT_CSS = """
   border:1px solid oklch(35% .01 250);color:inherit;border-radius:8px;padding:3px 9px;
   cursor:pointer;font-size:13px}
 #gstripChk:checked ~ .gstrip{display:none}
-#side a{border:0 !important;background:transparent !important;box-shadow:none !important;
-  outline:none !important;border-radius:0 !important}
+#side a{display:block;width:100%;box-sizing:border-box;border:0 !important;
+  background:transparent !important;box-shadow:none !important;outline:none !important;
+  border-radius:0 !important;padding:7px 16px !important;text-align:left;margin:0}
+#side .navgroup{display:block;margin:0 0 6px}
 #side a.on{background:oklch(28% .01 250) !important}
 """
 
@@ -256,7 +260,6 @@ def _shell(title, active, body):
   <span class="pill">данные: {data_now}</span>
   <span class="pill">сводка: {checked_now}</span>
 </div>
-{_capital_line()}
 <div id="palette" style="display:none;position:fixed;inset:0;background:oklch(10% .01 250 / .75);
   z-index:120;align-items:flex-start;justify-content:center">
   <div style="margin-top:8vh;width:min(720px,92vw);background:oklch(22% .01 250);
@@ -273,15 +276,10 @@ def _shell(title, active, body):
 </div>
 <script src="/static/palette.js"></script>
 {body}</main>
-<script>/* наследие старых стилей nav: убираем рамки у пунктов меню */
-document.querySelectorAll('#side a').forEach(function(a){{
-  a.style.border='0'; a.style.borderRadius='0';
-  a.style.background=a.classList.contains('on')?'oklch(28% .01 250)':'transparent';
-  a.style.padding='6px 14px';
-}});</script></html>"""
+</html>"""
 
 
-def _capital_line() -> str:
+def _capital_line_disabled() -> str:
     """Капитал на каждой странице: тестовый и реальный раздельно, с переходом в настройки."""
     acc = accounts.load()
     paper = (_load_state() or {}).get("equity")
@@ -1029,17 +1027,7 @@ def page_settings(tab: str = "charts", saved: str = "") -> str:
                  f'таймфрейм {html.escape(str(prefs.get("tf")))} · '
                  f'символ {html.escape(str(prefs.get("symbol")))}</div>')
     elif tab == "trade":
-        acc = accounts.load()
-        real = acc["real"]
-        body += (f'<div class="sub">Реальный счёт: {real["balance"]} {real["currency"]} · '
-                 f'{"подключён" if real["connected"] else "не подключён"}</div>')
         body += _form("/settings", [("Лот по умолчанию", "lot", "number")], "Сохранить")
-        body += '<div class="sub" style="margin-top:14px">Реальный капитал (вручную, до брокерского коннекта)</div>'
-        body += _form("/settings", [("Баланс реального счёта", "real_balance", "number"),
-                                    ("Валюта", "real_currency", "text")], "Сохранить реальный счёт")
-        body += ('<form method="post" action="/settings" style="margin-top:8px">'
-                 '<input type="hidden" name="real_connected" value="1">'
-                 '<button>Отметить как подключён</button></form>')
         body += ('<div class="sub">Гейт риска отключить нельзя: он в ядре, а не в настройках. '
                  'Дневной лимит — в профиле (calm 3 %, aggressive 5 %).</div>')
     elif tab == "notify":
@@ -1117,6 +1105,73 @@ class Handler(BaseHTTPRequestHandler):
                     row["price"] = quote.get("price")
                     row["change"] = quote.get("change")
                 return self._json(rows)
+            if path == "/api/news":
+                from app.data import news as news_db
+                sym = (qs.get("symbol", [""])[0] or "").upper()
+                item = moex_catalog.find(sym) or {}
+                words = [sym] + ([w for w in (item.get("name") or "").split() if len(w) > 3])
+                rows_all = news_db.latest(300)
+                hits = [r for r in rows_all
+                        if any(w.lower() in (r.get("title", "") + " " + r.get("body", "")).lower()
+                               for w in words)]
+                if not hits:
+                    hits = rows_all[:5]
+                return self._json([{"ts": r["ts"], "source": r["source"],
+                                    "title": r["title"]} for r in hits[:10]])
+            if path == "/api/asset_ai":
+                from app.data import news as news_db
+                from app.llm import client as brain
+                sym = (qs.get("symbol", [""])[0] or "").upper()
+                item = moex_catalog.find(sym) or {}
+                words = [sym] + ([w for w in (item.get("name") or "").split() if len(w) > 3])
+                rows_all = news_db.latest(300)
+                hits = [r for r in rows_all
+                        if any(w.lower() in (r.get("title", "") + " " + r.get("body", "")).lower()
+                               for w in words)][:6]
+                try:
+                    res = brain.ask(f"Кратко: что происходит с {sym} по этим новостям? "
+                                    "Только факты из контекста, без прогнозов цен.", hits,
+                                    _load_state() or {}, max_tokens=280)
+                    checked = brain.grounded_lines(res["text"], hits)
+                    return self._json({"ok": True, "text": checked["text"],
+                                       "dropped": checked["dropped"], "tok_s": res["tok_s"],
+                                       "news": len(hits)})
+                except brain.BrainError as exc:
+                    return self._json({"ok": False, "reason": str(exc)})
+            if path == "/api/asset-news":
+                sym = (qs.get("symbol", [""])[0] or "").upper()
+                item = moex_catalog.find(sym) or {}
+                COIN = {"BTC": "биткоин", "ETH": "эфир", "SOL": "Solana", "BNB": "Binance",
+                        "XRP": "Ripple"}
+                base = sym.split("-")[0].replace("USDT", "")
+                query = COIN.get(base) or (item.get("name") or sym).split("(")[0].strip() or sym
+                try:
+                    from app.llm import rag
+                    hits = rag.search(f"{query} {sym}", k=6)
+                except Exception:
+                    hits = []
+                if not hits:
+                    try:
+                        from app.llm import rag
+                        hits = rag.search("рынок", k=5)
+                    except Exception:
+                        hits = []
+                return self._json([{"ts": h.get("ts", ""), "source": h.get("source", ""),
+                                    "title": h.get("title", ""),
+                                    "url": h.get("url", "")} for h in hits])
+            if path == "/api/asset-analyze":
+                sym = (qs.get("symbol", [""])[0] or "").upper()
+                item = moex_catalog.find(sym) or {}
+                try:
+                    from app.llm import client as brain, rag
+                    hits = rag.search(f"{item.get('name') or sym} {sym}", k=5)
+                    res = brain.ask(f"Что происходит с {item.get('name') or sym} ({sym})? "
+                                    f"Только факты из контекста, без прогнозов цен.",
+                                    hits, _load_state() or {}, max_tokens=260)
+                    return self._json({"ok": True, "text": res["text"], "tok_s": res["tok_s"],
+                                       "sources": [h.get("title", "") for h in hits]})
+                except Exception as exc:      # noqa: BLE001
+                    return self._json({"ok": False, "reason": type(exc).__name__})
             if path == "/api/forecast":
                 sym = chartview.normalize((qs.get("symbol", [""])[0] or "").upper())
                 tf_raw = qs.get("tf", ["1D"])[0]

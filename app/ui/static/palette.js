@@ -72,7 +72,7 @@
     res.innerHTML = list.map(function (it, i) {
       var star = fav.indexOf(it.symbol) >= 0 ? '★' : '☆';
       var price = it.price != null
-        ? '<span style="margin-left:auto;text-align:right"><b>' + (+it.price).toFixed(2) +
+        ? '<span style="margin-left:auto;text-align:right"><span style="font-size:10px;color:oklch(60% .01 250)">1 шт: </span><b>' + (+it.price).toFixed(2) + ' ₽
           '</b> <span style="color:' + ((it.change || 0) >= 0
             ? 'oklch(75% .13 150)' : 'oklch(70% .15 25)') + '">' +
           (it.change >= 0 ? '+' : '') + (it.change || 0).toFixed(2) + '%</span></span>'

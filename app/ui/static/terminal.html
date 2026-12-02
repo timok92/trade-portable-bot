@@ -142,7 +142,7 @@ body:has(#tpSideChk:checked){padding-left:0}
     border-radius:6px;padding:5px 8px;font-size:12px;width:210px">
   <datalist id="symList"></datalist>
   <select id="symSelect" data-tip="Тикер: акции, валюта, индексы, фьючерсы MOEX + крипта"><!--SYMBOLS--></select>
-  <div class="price-box"><span id="lastPrice">—</span><span id="pctDay"></span></div>
+  <div class="price-box" data-tip="Цена за 1 штуку (акция/лот) и изменение за день"><span style="font-size:10px;color:var(--muted)">1 шт:</span><span id="lastPrice">—</span><span id="pctDay"></span></div>
   <span class="chip" id="fcst" data-tip="Прогноз направления: эвристика по тренду, импульсу, RSI и объёму">прогноз: —</span>
   <div class="ico" id="typeBtn" data-tip="Тип графика: свечи ↔ линия">Свечи</div>
   <div class="ico" id="indBtn" data-tip="Индикаторы: SMA20/SMA50/объём">fx</div>
@@ -174,6 +174,13 @@ body:has(#tpSideChk:checked){padding-left:0}
     <div id="chartWrap"><div id="chart"></div><canvas id="drawLayer"></canvas></div>
     <div id="profile" data-tip="Профиль объёма по ценам (heatmap): где торговали больше" style="display:flex;flex-direction:column;gap:1px;margin-top:6px;max-height:110px;overflow:hidden"></div>
   <div id="footprint" data-tip="Футпринт: объёмы покупок/продаж по ценам внутри минуты (из потока сделок)" style="margin-top:6px;font-size:11px;color:var(--muted);max-height:120px;overflow:auto"></div>
+  <div id="assetNews" data-tip="Новости по выбранному активу + разбор локального ИИ"
+   style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px;font-size:12px;color:var(--muted)">
+   <b style="color:var(--txt)">Новости по активу</b>
+   <button id="assetAi" style="margin-left:8px;background:#1c2129;border:1px solid var(--border);
+     color:inherit;border-radius:6px;padding:2px 8px;cursor:pointer;font-size:11px">Анализ ИИ</button>
+   <div id="assetNewsBody" style="margin-top:6px">загрузка…</div>
+ </div>
   <div id="indPanel" data-tip="Панель индикаторов: RSI/MACD/объём — сворачиваемые окна под графиком">Панель индикаторов (свернуть/развернуть)</div>
   </div>
 
@@ -287,6 +294,7 @@ function setBars(rows, vols){
   if(indOn){ sma20.setData(calcSma(20)); sma50.setData(calcSma(50)); }
   lineSeries.setData(rows.map(b=>({time:b.time,value:b.close})));
   if(window.loadForecast) loadForecast();
+  if(window.loadAssetNews) loadAssetNews();
   if(window.renderProfile) renderProfile();
 }
 
@@ -393,6 +401,28 @@ function renderFootprint(){
     }).join('');
   }, 250);
 }
+async function loadAssetNews(){
+  const body=document.getElementById('assetNewsBody'); if(!body) return;
+  body.textContent='загрузка…';
+  try{
+    const rows=await (await fetch('/api/news?symbol='+encodeURIComponent(SYM))).json();
+    if(!rows.length){ body.textContent='новостей по этому активу нет'; return; }
+    body.innerHTML=rows.slice(0,6).map(r=>'<div style="padding:2px 0">'+
+      '<span style="color:var(--muted)">'+r.ts.slice(0,10)+'</span> · '+
+      '<a href="#" onclick="return false" style="color:var(--txt);text-decoration:none">'+r.title+'</a></div>').join('');
+  }catch(e){ body.textContent='новости недоступны'; }
+}
+document.getElementById('assetAi').onclick=async function(){
+  const body=document.getElementById('assetNewsBody');
+  body.textContent='ИИ анализирует новости…';
+  try{
+    const r=await (await fetch('/api/asset_ai?symbol='+encodeURIComponent(SYM))).json();
+    body.innerHTML = r.ok
+      ? '<div style="color:var(--txt)">'+r.text.split(String.fromCharCode(10)).join('<br>')+
+        '</div><div style="margin-top:4px">ток/с: '+r.tok_s+' · отброшено строк: '+r.dropped+'</div>'
+      : 'ИИ недоступен: '+r.reason;
+  }catch(e){ body.textContent='ИИ недоступен'; }
+};
 /* ---------- Загрузка истории ---------- */
 const REST_HOSTS=["https://data-api.binance.vision","https://api.binance.com"];
 const isCrypto=()=>SYM.endsWith("USDT");
@@ -523,8 +553,10 @@ function renderWL(arr){
 }
 function sparkLine(a){
   if(!a||a.length<2) return '';
-  const mn=Math.min(...a), mx=Math.max(...a), r=(mx-mn)||1;
-  return a.map((v,i)=>`${(i/(a.length-1)*34).toFixed(1)},${(18-(v-mn)/r*16).toFixed(1)}`).join(' L')?"<polyline fill='none' stroke='"+(a[a.length-1]>=a[0]?'#3fb68b':'#e0555c')+"' stroke-width='1.4' points='0,"+(18-(a[0]-mn)/r*16).toFixed(1)+" L"+a.map((v,i)=>`${(i/(a.length-1)*34).toFixed(1)},${(18-(v-mn)/r*16).toFixed(1)}`).join(' L')+"'/>":'';
+  const mn=Math.min.apply(null,a), mx=Math.max.apply(null,a), r=(mx-mn)||1;
+  const pts=a.map(function(v,i){return ((i/(a.length-1)*34).toFixed(1))+','+((18-(v-mn)/r*16).toFixed(1));}).join(' ');
+  const color=a[a.length-1]>=a[0]?'#3fb68b':'#e0555c';
+  return "<svg width='34' height='18'><polyline fill='none' stroke='"+color+"' stroke-width='1.4' points='"+pts+"'/></svg>";
 }
 function updPct(){ /* % за день берём из miniTicker текущего тикера */ }
 
@@ -640,7 +672,7 @@ function renderTab(){
   if(curTab==='Торговля'){
     const st=P.pos?(P.pos.side==='long'?'<b class="up">LONG</b>':'<b class="dn">SHORT</b>')+' '+P.pos.qty+' @ '+fmt(P.pos.entry):'нет';
     const pnl=P.pos?pnlNow(P.pos):0;
-    b.innerHTML='Баланс: <b>'+fmt(P.balance)+' USDT</b> · Позиция: '+st+
+    b.innerHTML='режим: paper (тестовый) · Позиция: '+st+
       ' · SL: <b>'+(P.pos&&P.pos.sl!=null?fmt(P.pos.sl):'—')+'</b> · TP: <b>'+(P.pos&&P.pos.tp!=null?fmt(P.pos.tp):'—')+'</b>'+
       ' · P&L: <b class="'+(pnl>=0?'up':'dn')+'">'+(pnl>=0?'+':'')+fmt(pnl)+'</b>'+
       (P.pos?' <button onclick="closePosition()" style="margin-left:8px;cursor:pointer;background:#30363d;border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 10px">Закрыть</button>':'')+

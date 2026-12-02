@@ -31,7 +31,8 @@ def _rows(url: str) -> list[dict]:
 def _stocks() -> list[dict]:
     rows = _rows(f"{ISS}/engines/stock/markets/shares/boards/TQBR/securities.json?iss.meta=off")
     return [{"symbol": r.get("SECID"), "name": r.get("SHORTNAME") or r.get("SECID"),
-             "market": "stock", "board": "TQBR"} for r in rows if r.get("SECID")]
+             "market": "stock", "board": "TQBR", "lot": r.get("LOTSIZE") or 1,
+             "currency": r.get("CURRENCYID") or "RUB"} for r in rows if r.get("SECID")]
 
 
 CUR_NAMES = {"USD": "Доллар США / рубль", "EUR": "Евро / рубль", "CNY": "Юань / рубль",
@@ -55,7 +56,8 @@ def _currency() -> list[dict]:
         code = next((c for c in CUR_NAMES if sid.startswith(c)), "")
         human = CUR_NAMES.get(code, r.get("SHORTNAME") or sid)
         out.append({"symbol": sid, "name": f"{human} ({sid})", "market": "currency",
-                    "board": r.get("BOARDID") or "CETS"})
+                    "board": r.get("BOARDID") or "CETS", "lot": r.get("LOTSIZE") or 1,
+                    "currency": r.get("CURRENCYID") or "RUB"})
     return out
 
 
