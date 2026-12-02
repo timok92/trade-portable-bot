@@ -284,6 +284,12 @@ chart.priceScale('vol').applyOptions({scaleMargins:{top:0.82,bottom:0}});
 const sma20=chart.addLineSeries({color:'#58a6ff',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
 const sma50=chart.addLineSeries({color:'#d29922',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
 const lineSeries=chart.addLineSeries({color:'#58a6ff',lineWidth:2,visible:false,priceLineVisible:false});
+const barSeries=chart.addBarSeries({upColor:'#3fb68b',downColor:'#e0555c',visible:false});
+const areaSeries=chart.addAreaSeries({lineColor:'#58a6ff',topColor:'rgba(88,166,255,.35)',
+  bottomColor:'rgba(88,166,255,.02)',visible:false});
+const rsiSeries=chart.addLineSeries({color:'#d29922',lineWidth:1,priceScaleId:'rsi',
+  priceLineVisible:false,lastValueVisible:false,visible:false});
+chart.priceScale('rsi').applyOptions({scaleMargins:{top:0.78,bottom:0.02}});
 let BARS=[], indOn=true;
 function calcSma(n){ if(BARS.length<n) return []; const out=[]; let sum=0;
   for(let i=0;i<BARS.length;i++){ sum+=BARS[i].close; if(i>=n) sum-=BARS[i-n].close;
@@ -294,17 +300,23 @@ function setBars(rows, vols){
     color: rows[i].close>=rows[i].open? 'rgba(63,182,139,.45)':'rgba(224,85,92,.45)'})));
   if(indOn){ sma20.setData(calcSma(20)); sma50.setData(calcSma(50)); }
   lineSeries.setData(rows.map(b=>({time:b.time,value:b.close})));
+  barSeries.setData(rows); areaSeries.setData(rows.map(b=>({time:b.time,value:b.close})));
+  rsiSeries.setData(calcRsi(14));
   if(window.loadForecast) loadForecast();
   if(window.loadAssetNews) loadAssetNews();
   if(window.renderProfile) renderProfile();
 }
 
+const TYPES=['Свечи','Линия','Бары','Область'];
+let typeIdx=0;
 document.getElementById('typeBtn').onclick=()=>{
-  const btn=document.getElementById('typeBtn');
-  const toLine=btn.textContent.trim()==='Свечи';
-  btn.textContent=toLine?'Линия':'Свечи';
-  series.applyOptions({visible:!toLine});
-  lineSeries.applyOptions({visible:toLine});
+  typeIdx=(typeIdx+1)%TYPES.length;
+  const btn=document.getElementById('typeBtn'); btn.textContent=TYPES[typeIdx];
+  const cur=TYPES[typeIdx];
+  series.applyOptions({visible:cur==='Свечи'});
+  lineSeries.applyOptions({visible:cur==='Линия'});
+  barSeries.applyOptions({visible:cur==='Бары'});
+  areaSeries.applyOptions({visible:cur==='Область'});
 };
 document.getElementById('indBtn').onclick=()=>{
   const m=document.getElementById('indModal'); if(m) m.classList.add('on');
@@ -315,6 +327,8 @@ window.applyIndicators=()=>{
   if(!on20||!on50||!onVol) return;
   sma20.applyOptions({visible:on20.checked}); sma50.applyOptions({visible:on50.checked});
   vol.applyOptions({visible:onVol.checked});
+  var onRsi=document.getElementById('m_rsi');
+  if(onRsi){ rsiSeries.applyOptions({visible:onRsi.checked}); rsiSeries.setData(calcRsi(14)); }
   if(on20.checked) sma20.setData(calcSma(20));
   if(on50.checked) sma50.setData(calcSma(50));
   if(modal) modal.classList.remove('on');
@@ -360,6 +374,19 @@ searchEl.addEventListener('change',()=>{
   const v=searchEl.value.split(' ')[0].trim().toUpperCase();
   if(v && v!==SYM){ switchSym(v); }
 });
+function calcRsi(period){
+  var out=[],g=0,l=0;
+  for(var i=1;i<BARS.length;i++){
+    var d=BARS[i].close-BARS[i-1].close, up=Math.max(d,0), dn=Math.max(-d,0);
+    g+=up; l+=dn;
+    if(i>=period){
+      var rs=l? (g/period)/(l/period):999;
+      out.push({time:BARS[i].time,value:+(100-100/(1+rs)).toFixed(2)});
+      g-=g/period; l-=l/period;
+    }
+  }
+  return out;
+}
 function renderProfile(){
   const el=document.getElementById('profile'); if(!BARS.length){ el.innerHTML=''; return; }
   const prices=BARS.map(b=>b.close), lo=Math.min(...prices), hi=Math.max(...prices);
@@ -493,6 +520,7 @@ function handle(m){
     const idx=BARS.findIndex(b=>b.time===bar.time);
     if(idx>=0) BARS[idx]=bar; else BARS.push(bar);
     lineSeries.update({time:bar.time, value:bar.close});
+    barSeries.update(bar); areaSeries.update({time:bar.time, value:bar.close});
     vol.update({time:bar.time, value:+k.v||0, color: bar.close>=bar.open? 'rgba(63,182,139,.45)':'rgba(224,85,92,.45)'});
     if(indOn){ sma20.setData(calcSma(20)); sma50.setData(calcSma(50)); }
     lastBarTime=k.t/1000;
@@ -745,6 +773,7 @@ document.body.insertAdjacentHTML('beforeend',
   '<label><input type="checkbox" id="m_sma20" checked> SMA20</label>'+
   '<label><input type="checkbox" id="m_sma50" checked> SMA50</label>'+
   '<label><input type="checkbox" id="m_vol" checked> Объём</label>'+
+  '<label><input type="checkbox" id="m_rsi"> RSI(14)</label>'+
   '<div style="display:flex;gap:8px;margin-top:12px">'+
   '<button id="indApply" style="flex:1">Применить</button>'+
   '<button id="indClose" style="flex:1">Закрыть</button></div>'+

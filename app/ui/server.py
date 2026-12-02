@@ -87,6 +87,10 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
 th{color:var(--muted);font-weight:500}
 .strip{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
 .pill{font-size:13px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.tf{display:inline-block;padding:5px 10px;border:1px solid var(--line);border-radius:8px;
+  color:var(--text);text-decoration:none;font-size:13px;margin:2px}
+.tf.on{background:oklch(28% .01 250);font-weight:600}
+.strip{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
 .pill.ok{color:oklch(80% .12 150);border-color:oklch(50% .08 150)}
 .pill.crit{color:oklch(78% .16 25);border-color:oklch(55% .15 25)}
 [data-tip]{position:relative;cursor:help}
@@ -207,7 +211,7 @@ _LEFT_CSS = """
 def _sidebar_html(active: str) -> str:
     groups = [
         ("Обзор", [("/", "Обзор"), ("/chart", "Терминал")]),
-        ("Анализ", [("/dom", "Стакан/лента"), ("/drift", "Дрейф"),
+        ("Анализ", [("/screener", "Скринер"), ("/dom", "Стакан/лента"), ("/drift", "Дрейф"),
                     ("/risk", "Риск"), ("/ai", "AI")]),
         ("Торговля", [("/positions", "Позиции"), ("/journal", "Журнал"),
                       ("/backtest", "Бэктест"), ("/protections", "Защиты"),
@@ -1014,6 +1018,67 @@ SETTINGS_TABS = [("charts", "Графики"), ("trade", "Торговля"),
                  ("notify", "Уведомления"), ("ai", "AI")]
 
 
+def page_screener(market: str = "", order: str = "change",
+                  min_price: str = "", max_price: str = "") -> str:
+    """Скринер как в Т-Инвестициях: рынок, диапазон цены, сортировка, переход в график."""
+    RU = {"stock": "акция", "currency": "валюта", "futures": "фьючерс",
+          "index": "индекс", "crypto": "крипта"}
+    try:
+        items = moex_catalog.all_items()
+        quotes = moex_catalog.quotes()
+    except Exception:
+        items, quotes = [], {}
+    rows = []
+    for item in items:
+        quote = quotes.get(item["symbol"]) or {}
+        price, change = quote.get("price"), quote.get("change")
+        if price is None:
+            continue
+        if market and item.get("market") != market:
+            continue
+        try:
+            if min_price and price < float(min_price):
+                continue
+            if max_price and price > float(max_price):
+                continue
+        except ValueError:
+            pass
+        rows.append({"symbol": item["symbol"], "name": item.get("name") or "",
+                     "market": item.get("market"), "price": price, "change": change})
+    if order == "price":
+        rows.sort(key=lambda r: -r["price"])
+    elif order == "name":
+        rows.sort(key=lambda r: r["symbol"])
+    else:
+        rows.sort(key=lambda r: -(r["change"] or 0))
+    tabs = "".join(
+        f'<a class="tf{" on" if (market == key or (not market and not key)) else ""}" '
+        f'href="/screener?market={key}&order={order}">{label}</a>'
+        for key, label in (("", "Все"), ("stock", "Акции"), ("currency", "Валюта"),
+                           ("futures", "Фьючерсы"), ("index", "Индексы")))
+    orders = "".join(
+        f'<a class="tf{" on" if order == key else ""}" '
+        f'href="/screener?market={market}&order={key}">{label}</a>'
+        for key, label in (("change", "по %"), ("price", "по цене"), ("name", "по тикеру")))
+    form = ('<form method="get" action="/screener" style="margin:8px 0">'
+            f'<input type="hidden" name="market" value="{html.escape(market)}">'
+            f'<input type="hidden" name="order" value="{html.escape(order)}">'
+            'Цена от <input name="min_price" type="number" step="0.01" '
+            f'value="{html.escape(min_price)}" style="padding:6px;width:110px"> '
+            'до <input name="max_price" type="number" step="0.01" '
+            f'value="{html.escape(max_price)}" style="padding:6px;width:110px"> '
+            '<button style="padding:7px 14px">Применить</button></form>')
+    body = f'<div class="strip">{tabs}</div><div class="strip">{orders}</div>' + form
+    body += f'<div class="sub">найдено: {len(rows)} инструментов с ценой</div>'
+    body += _table([{"тикер": r["symbol"], "название": r["name"][:42],
+                     "рынок": RU.get(r["market"], r["market"]), "цена": r["price"],
+                     "изм %": (f'{r["change"]:+.2f}' if r["change"] is not None else "—"),
+                     "график": f'<a href="/chart?t={r["symbol"]}&tf=1">открыть</a>'}
+                    for r in rows[:60]],
+                   ["тикер", "название", "рынок", "цена", "изм %", "график"])
+    return _shell("Скринер", "/screener", body)
+
+
 def page_settings(tab: str = "charts", saved: str = "") -> str:
     prefs = ui_state.load()
     tab = tab if tab in {k for k, _ in SETTINGS_TABS} else "charts"
@@ -1370,6 +1435,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+            return
+        if path == "/screener":
+            params = parse_qs(urlparse(self.path).query)
+            body = page_screener(params.get("market", [""])[0], params.get("order", ["change"])[0],
+                                 params.get("min_price", [""])[0],
+                                 params.get("max_price", [""])[0]).encode()
+            self._send_html(body)
             return
         if path == "/settings":
             params = parse_qs(urlparse(self.path).query)
