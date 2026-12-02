@@ -88,15 +88,19 @@ def render(ctx: dict) -> str:
     delta_text = (f"к депозиту {delta:+.0f}" if delta is not None
                   else "цикл ещё не писал состояние")
     kpi = f'''<div class="grid">
-<div class="card"><div class="k">Капитал (paper)</div><div class="v">{_num(equity)}</div>
+<div class="card" data-tip="Капитал в режиме paper. Дельта считается к стартовому депозиту 100 000.">
+  <div class="k">Капитал (paper)</div><div class="v">{_num(equity)}</div>
   <div class="sub">{delta_text}</div></div>
-<div class="card"><div class="k">Открытых позиций</div><div class="v">{_num(ctx.get("positions"))}</div>
+<div class="card" data-tip="Сколько позиций держим сейчас. Лимит сделок в день — в подписи.">
+  <div class="k">Открытых позиций</div><div class="v">{_num(ctx.get("positions"))}</div>
   <div class="sub">сделок в день: {_num(ctx.get("trades_today"))} из {limits.get("max_trades_per_day", "—")}</div></div>
 <div class="card"><div class="k">Просадка</div><div class="v">{_num(ctx.get("drawdown_pct"), "%")}</div>
   <div class="sub">лимит {limits.get("max_total_drawdown_r", "—")}R</div></div>
-<div class="card"><div class="k">Тревог дрейфа</div><div class="v">{alarms}</div>
+<div class="card" data-tip="Дрейф стратегии: сколько раз детекторы решили, что ряд перестал быть похож на базовый.">
+  <div class="k">Тревог дрейфа</div><div class="v">{alarms}</div>
   <div class="sub">{("последняя " + msk(drift.get("detected_at", ""))) if alarms else "наблюдений " + str(drift.get("seen", 0))}</div></div>
-<div class="card"><div class="k">Баров данных</div><div class="v">{_num(ctx.get("data_rows"))}</div>
+<div class="card" data-tip="Сколько баров лежит в локальном складе. Свежесть — в статус-баре выше.">
+  <div class="k">Баров данных</div><div class="v">{_num(ctx.get("data_rows"))}</div>
   <div class="sub">последний бар {msk(ctx.get("data_ts"))}</div></div></div>'''
 
     journal = (ctx.get("journal") or [])[-5:][::-1]
@@ -113,6 +117,19 @@ def render(ctx: dict) -> str:
               f'{spark(ctx.get("equity_curve") or [])}</div>'
               f'<div class="card"><div class="k">Защиты: срабатывания</div>'
               f'{bars(ctx.get("hits") or {})}</div></div>')
-    return (strip + kpi + charts +
+    comps = (f'<div class="card" style="margin-top:16px"><div class="k">Состояние компонентов</div>'
+             f'<div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:8px">'
+             f'<span class="pill {"ok" if ctx.get("brain") == "готов" else "crit"}">'
+             f'мозг: {html.escape(str(ctx.get("brain")))}</span>'
+             f'<span class="pill {"ok" if str(ctx.get("bot", "")).startswith("жив") else "crit"}">'
+             f'бот: {html.escape(str(ctx.get("bot")))}</span>'
+             f'<span class="pill">данные: {msk(ctx.get("data_ts"))}</span>'
+             f'<span class="pill">kill-switch: {"сработал" if stop else "не сработал"}</span>'
+             f'</div></div>')
+    clock = ("<script>setInterval(function(){var e=document.getElementById('clock');"
+             "if(e){e.textContent=new Date().toLocaleTimeString('ru-RU',"
+             "{timeZone:'Europe/Moscow'})+' MSK';}},1000);</script>")
+    return (strip + '<div class="sub" id="clock" style="margin:-6px 0 12px"></div>' + clock
+            + kpi + charts + comps +
             f'<div class="card" style="margin-top:16px"><div class="k">Последние сделки</div>'
             f'{table}</div>')

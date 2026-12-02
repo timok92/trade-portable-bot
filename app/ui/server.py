@@ -88,6 +88,10 @@ th{color:var(--muted);font-weight:500}
 .pill{font-size:13px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
 .pill.ok{color:oklch(80% .12 150);border-color:oklch(50% .08 150)}
 .pill.crit{color:oklch(78% .16 25);border-color:oklch(55% .15 25)}
+[data-tip]{position:relative;cursor:help}
+[data-tip]:hover::after{content:attr(data-tip);position:absolute;left:0;top:110%;
+background:oklch(20% .01 250);border:1px solid oklch(35% .01 250);border-radius:8px;
+padding:8px 10px;font-size:12px;line-height:1.4;max-width:320px;z-index:60;color:oklch(92% .01 250)}
 .empty{color:var(--muted);padding:24px;border:1px dashed var(--line);border-radius:12px}
 """
 
@@ -169,7 +173,7 @@ def _shell(title, active, body):
                       ("/strategies", "Профили"), ("/duel", "A/B")]),
         ("Ставки", [("/events", "События"), ("/bet", "Ставки и линия")]),
         ("Обучение", [("/learn", "Карточки"), ("/calib", "Калибровка")]),
-        ("Управление", [("/control", "Состояние")]),
+        ("Управление", [("/control", "Состояние"), ("/settings", "Настройки")]),
     ]
     nav = "".join(
         f'<div class="navgroup"><span class="navlabel">{label}</span>' + "".join(
@@ -860,6 +864,41 @@ def page_bet(message: str = "") -> str:
     return _shell("Ставки (paper)", "/bet", body)
 
 
+SETTINGS_TABS = [("charts", "Графики"), ("trade", "Торговля"),
+                 ("notify", "Уведомления"), ("ai", "AI")]
+
+
+def page_settings(tab: str = "charts", saved: str = "") -> str:
+    prefs = ui_state.load()
+    tab = tab if tab in {k for k, _ in SETTINGS_TABS} else "charts"
+    tabs = "".join(f'<a class="tf{" on" if key == tab else ""}" href="/settings?tab={key}">{label}</a>'
+                   for key, label in SETTINGS_TABS)
+    body = f'<div class="strip">{tabs}</div>'
+    if saved:
+        body += f'<div class="empty">{html.escape(saved)}</div>'
+    if tab == "charts":
+        body += _form("/settings", [
+            ("Тип графика (candles / line)", "chart_type", "text"),
+            ("Таймфрейм по умолчанию (1/5/15/60/1D)", "tf", "text"),
+            ("Символ по умолчанию", "symbol", "text"),
+        ], "Сохранить")
+        body += (f'<div class="sub">сейчас: тип {html.escape(str(prefs.get("kind")))} · '
+                 f'таймфрейм {html.escape(str(prefs.get("tf")))} · '
+                 f'символ {html.escape(str(prefs.get("symbol")))}</div>')
+    elif tab == "trade":
+        body += _form("/settings", [("Лот по умолчанию", "lot", "number")], "Сохранить")
+        body += ('<div class="sub">Гейт риска отключить нельзя: он в ядре, а не в настройках. '
+                 'Дневной лимит — в профиле (calm 3 %, aggressive 5 %).</div>')
+    elif tab == "notify":
+        body += ('<div class="sub">Алерты графика живут в терминале (localStorage). '
+                 'Телеграм-уведомления шлёт бот — токен и получатель в keys/keys.env.</div>')
+    else:
+        body += (f'<div class="sub">Мозг: {html.escape(CONFIG["brain"]["model"])} · '
+                 f'ctx {CONFIG["brain"]["ctx"]} · порт {CONFIG["ports"]["brain"]}</div>')
+        body += '<div class="sub">Проверка: /ai?ask=что нового по рынку</div>'
+    return _shell("Настройки", "/settings", body)
+
+
 def page_calib(message: str = "") -> str:
     data = _json(ROOT / "data" / "calibration.json", None)
     if not data:
@@ -1077,6 +1116,16 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if path == "/settings":
+            params = parse_qs(urlparse(self.path).query)
+            body = page_settings(params.get("tab", ["charts"])[0],
+                                 params.get("saved", [""])[0]).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path in ("/learn", "/bet", "/calib"):   # не startswith: "/bet" ловит "/bets"
             params = parse_qs(urlparse(self.path).query)
             msg = params.get("msg", [""])[0]
@@ -1270,6 +1319,18 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/line/remove":
             ui_state.remove_line(form.get("symbol", ""), float(form.get("price", "0") or 0))
             return _redirect(self, "/chart?t=" + form.get("symbol", ""))
+        if path == "/settings":
+            data = {}
+            if form.get("chart_type"):
+                data["kind"] = "line" if form["chart_type"].startswith("line") else "candles"
+            if form.get("tf"):
+                data["tf"] = form["tf"]
+            if form.get("symbol"):
+                data["symbol"] = form["symbol"].upper()
+            if form.get("lot", "").isdigit():
+                data["lot"] = int(form["lot"])
+            ui_state.save(data)
+            return _redirect(self, "/settings?tab=" + form.get("tab", "charts") + "&saved=сохранено")
         if path == "/password":
             current, new, repeat = (form.get("current", ""), form.get("password", ""),
                                     form.get("repeat", ""))

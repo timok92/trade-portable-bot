@@ -121,6 +121,8 @@
     </optgroup>
   </select>
   <div class="price-box"><span id="lastPrice">—</span><span id="pctDay"></span></div>
+  <div class="ico" id="typeBtn" data-tip="Тип графика: свечи ↔ линия">Свечи</div>
+  <div class="ico" id="indBtn" data-tip="Индикаторы: SMA20/SMA50/объём">fx</div>
   <div class="tfs">
     <div class="tf active" data-tf="1m">1м</div><div class="tf" data-tf="5m">5м</div><div class="tf" data-tf="15m">15м</div>
     <div class="tf" data-tf="1h">1ч</div><div class="tf" data-tf="4h">4ч</div><div class="tf" data-tf="1d">1Д</div>
@@ -244,7 +246,34 @@ const chart=LightweightCharts.createChart($('chart'),{
 });
 const series=chart.addCandlestickSeries({upColor:'#3fb68b',downColor:'#e0555c',wickUpColor:'#3fb68b',wickDownColor:'#e0555c',borderVisible:false});
 new ResizeObserver(()=>chart.applyOptions({width:$('chart').clientWidth,height:$('chart').clientHeight})).observe($('chart'));
+const vol=chart.addHistogramSeries({priceScaleId:'vol',priceFormat:{type:'volume'},color:'#3a4a5e'});
+chart.priceScale('vol').applyOptions({scaleMargins:{top:0.82,bottom:0}});
+const sma20=chart.addLineSeries({color:'#58a6ff',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
+const sma50=chart.addLineSeries({color:'#d29922',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
+const lineSeries=chart.addLineSeries({color:'#58a6ff',lineWidth:2,visible:false,priceLineVisible:false});
+let BARS=[], indOn=true;
+function calcSma(n){ if(BARS.length<n) return []; const out=[]; let sum=0;
+  for(let i=0;i<BARS.length;i++){ sum+=BARS[i].close; if(i>=n) sum-=BARS[i-n].close;
+    if(i>=n-1) out.push({time:BARS[i].time,value:+(sum/n).toFixed(4)}); } return out; }
+function setBars(rows, vols){
+  BARS=rows; series.setData(rows);
+  vol.setData((vols||rows).map((v,i)=>({time:rows[i].time, value:v.volume||v.v||0,
+    color: rows[i].close>=rows[i].open? 'rgba(63,182,139,.45)':'rgba(224,85,92,.45)'})));
+  if(indOn){ sma20.setData(calcSma(20)); sma50.setData(calcSma(50)); }
+  lineSeries.setData(rows.map(b=>({time:b.time,value:b.close})));
+}
 
+document.getElementById('typeBtn').onclick=()=>{
+  const btn=document.getElementById('typeBtn');
+  const toLine=btn.textContent.trim()==='Свечи';
+  btn.textContent=toLine?'Линия':'Свечи';
+  series.applyOptions({visible:!toLine});
+  lineSeries.applyOptions({visible:toLine});
+};
+document.getElementById('indBtn').onclick=()=>{ indOn=!indOn;
+  sma20.applyOptions({visible:indOn}); sma50.applyOptions({visible:indOn});
+  vol.applyOptions({visible:indOn});
+  if(indOn){ sma20.setData(calcSma(20)); sma50.setData(calcSma(50)); } };
 /* ---------- Загрузка истории ---------- */
 const REST_HOSTS=["https://data-api.binance.vision","https://api.binance.com"];
 const isCrypto=()=>SYM.endsWith("USDT");
@@ -253,14 +282,18 @@ async function loadHistory(){
     try{
       const r=await fetch("/api/bars?symbol="+SYM+"&tf="+TF+"&limit=500");
       const d=await r.json();
-      series.setData(d.map(k=>({time:k.time,open:k.open,high:k.high,low:k.low,close:k.close})));
+      setBars(d);
       lastC=d.length?d[d.length-1].close:0; setStatus('moex','MOEX ISS (поллинг)');
+      fetch('/api/bars?symbol='+SYM+'&tf=1d').then(r=>r.json()).then(day=>{
+        if(day.length){ const o=day[day.length-1].open, c=lastC;
+          const el=$('pctDay'); if(o){ const pc=(c-o)/o*100;
+            el.textContent=(pc>=0?'+':'')+pc.toFixed(2)+'%';
+            el.className=pc>=0?'green':'red'; } } });
       if(moexTimer) clearInterval(moexTimer);
       moexTimer=setInterval(async()=>{
         const r2=await fetch("/api/bars?symbol="+SYM+"&tf="+TF+"&limit=500");
         const d2=await r2.json();
-        if(d2.length){ series.setData(d2.map(k=>({time:k.time,open:k.open,high:k.high,low:k.low,close:k.close})));
-          lastC=d2[d2.length-1].close; renderPrice(); }
+        if(d2.length){ setBars(d2); lastC=d2[d2.length-1].close; renderPrice(); }
       },15000);
     }catch(e){ setStatus('offline','MOEX недоступен'); }
     return;
@@ -271,7 +304,8 @@ async function loadHistory(){
       const r=await fetch(`${host}/api/v3/klines?symbol=${SYM}&interval=${TF}&limit=500`);
       const d=await r.json();
       if(!Array.isArray(d)||!d.length) continue;
-      series.setData(d.map(k=>({time:k[0]/1000,open:+k[1],high:+k[2],low:+k[3],close:+k[4]})));
+      setBars(d.map(k=>({time:k[0]/1000,open:+k[1],high:+k[2],low:+k[3],close:+k[4]})),
+              d.map(k=>({time:k[0]/1000, volume:+k[5], open:+k[1], close:+k[4]})));
       lastC=+d[d.length-1][4]; setStatus('live', host.includes('vision')?'Binance vision':'Binance');
       return;
     }catch(e){}
@@ -303,7 +337,13 @@ function handle(m){
   const d=m.data; if(!d) return;
   if(d.e==='kline'){                       // свеча: обновление на лету, без перезагрузки
     const k=d.k;
-    series.update({time:k.t/1000,open:+k.o,high:+k.h,low:+k.l,close:+k.c});
+    const bar={time:k.t/1000,open:+k.o,high:+k.h,low:+k.l,close:+k.c};
+    series.update(bar);
+    const idx=BARS.findIndex(b=>b.time===bar.time);
+    if(idx>=0) BARS[idx]=bar; else BARS.push(bar);
+    lineSeries.update({time:bar.time, value:bar.close});
+    vol.update({time:bar.time, value:+k.v||0, color: bar.close>=bar.open? 'rgba(63,182,139,.45)':'rgba(224,85,92,.45)'});
+    if(indOn){ sma20.setData(calcSma(20)); sma50.setData(calcSma(50)); }
     lastBarTime=k.t/1000;
     lastC=+k.c; renderPrice();
   }
