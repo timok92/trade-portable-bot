@@ -133,6 +133,20 @@ def main(argv=None) -> int:
         return 2
     runner = BotRunner(api, bot_env.allowed_ids())
     runner.register_self()
+    # если между запусками была пауза больше 10 минут — предупреждаем владельца
+    stamp = ROOT / "logs" / "bot.last"
+    import time as _time
+    gap = (_time.time() - stamp.stat().st_mtime) / 60 if stamp.exists() else 0
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    stamp.write_text(str(int(_time.time())), encoding="utf-8")
+    if 10 < gap < 24 * 60:
+        ids = sorted(bot_env.allowed_ids())
+        if ids:
+            try:
+                api.send(ids[0], f"⚠ ПК был выключен {int(gap)} мин. "
+                                 "Сейчас разберу накопленные команды и отвечу.")
+            except Exception:
+                pass
     pid_file.write_text(str(os.getpid()), encoding="utf-8")
     print("бот запущен", flush=True)
     import time

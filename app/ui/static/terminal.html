@@ -160,6 +160,7 @@
   <div id="center">
     <div id="chartWrap"><div id="chart"></div><canvas id="drawLayer"></canvas></div>
     <div id="profile" data-tip="Профиль объёма по ценам (heatmap): где торговали больше" style="display:flex;flex-direction:column;gap:1px;margin-top:6px;max-height:110px;overflow:hidden"></div>
+  <div id="footprint" data-tip="Футпринт: объёмы покупок/продаж по ценам внутри минуты (из потока сделок)" style="margin-top:6px;font-size:11px;color:var(--muted);max-height:120px;overflow:auto"></div>
   <div id="indPanel" data-tip="Панель индикаторов: RSI/MACD/объём — сворачиваемые окна под графиком">Панель индикаторов (свернуть/развернуть)</div>
   </div>
 
@@ -351,6 +352,34 @@ function renderProfile(){
       '<span style="height:7px;background:'+(w>70?'var(--gold)':'var(--blue)')+';opacity:.55;width:'+w+'%"></span></div>';
   }).reverse().join('');
 }
+const FOOT = new Map();          // "minute|price" -> {buy, sell}
+function addFootprint(price, qty, isSell){
+  const minute = Math.floor(Date.now() / 60000) * 60;
+  const key = minute + '|' + (+price).toFixed(2);
+  const cell = FOOT.get(key) || {minute: minute, price: +price, buy: 0, sell: 0};
+  if (isSell) cell.sell += +qty; else cell.buy += +qty;
+  FOOT.set(key, cell);
+  if (FOOT.size > 600) FOOT.delete(FOOT.keys().next().value);
+  renderFootprint();
+}
+let footT = null;
+function renderFootprint(){
+  clearTimeout(footT);
+  footT = setTimeout(()=>{
+    const el = document.getElementById('footprint'); if(!el) return;
+    const minutes = [...new Set([...FOOT.values()].map(c=>c.minute))].sort().slice(-4);
+    if(!minutes.length){ el.textContent='футпринт: ждём сделки…'; return; }
+    el.innerHTML = minutes.map(m=>{
+      const cells = [...FOOT.values()].filter(c=>c.minute===m)
+        .sort((a,b)=>b.price-a.price).slice(0,6);
+      const t = new Date(m*1000).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
+      const rows = cells.map(c=>'<span style="display:inline-block;width:150px">'+
+        c.price+' · <span style="color:var(--green)">'+c.buy.toFixed(2)+'</span>/'+
+        '<span style="color:var(--red)">'+c.sell.toFixed(2)+'</span></span>').join('');
+      return '<div><b>'+t+'</b> '+rows+'</div>';
+    }).join('');
+  }, 250);
+}
 /* ---------- Загрузка истории ---------- */
 const REST_HOSTS=["https://data-api.binance.vision","https://api.binance.com"];
 const isCrypto=()=>SYM.endsWith("USDT");
@@ -425,7 +454,7 @@ function handle(m){
     lastC=+k.c; renderPrice();
   }
   else if(d.bids){ renderBook(d); }         // depth10: стакан
-  else if(d.e==='trade'){ addTrade(d); }    // лента сделок
+  else if(d.e==='trade'){ addTrade(d); addFootprint(d.p, d.q, !!d.m); }    // лента сделок
   else if(Array.isArray(d)){ renderWL(d); } // !miniTicker@arr: watchlist
 }
 
