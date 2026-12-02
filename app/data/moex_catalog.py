@@ -123,6 +123,8 @@ def _score(item: dict, q: str, q_lat: str) -> int:
         return 95
     if sym.startswith(q):
         return 90
+    if item.get("market") in ("currency", "futures") and name.startswith(q):
+        return 92
     if q_lat and sym.startswith(q_lat):
         return 85
     if q and name.startswith(q):
@@ -152,7 +154,9 @@ def search(query: str, limit: int = 20) -> list[dict]:
         score = _score(item, q, q_lat)
         if score:
             scored.append((score, item))
-    scored.sort(key=lambda pair: (-pair[0], pair[1]["symbol"]))
+    priority = {"currency": 3, "futures": 3, "index": 2, "stock": 1, "crypto": 1}
+    scored.sort(key=lambda pair: (-pair[0], -priority.get(pair[1].get("market"), 0),
+                                  pair[1].get("until") or "9999", pair[1]["symbol"]))
     return [item for _, item in scored[:limit]]
 
 
