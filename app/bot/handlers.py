@@ -21,6 +21,7 @@ HELP = NL.join(["Команды:", "/status — версия и режим", "/c
                 "/news <запрос> — поиск по базе новостей (RAG)",
                 "/ai <вопрос> — спросить локальный мозг (с цитатами из базы)",
                 "/protections — срабатывания защит + A/B",
+                "/drift — детекторы дрейфа (PH/ADWIN/EDDM)",
                 "/why — объяснить последнюю сделку",
                 "/lines — линия букмекеров (бесплатный архив)",
                 "/instances — экземпляры", "/journal — журнал решений",
@@ -132,6 +133,17 @@ def handle(update: dict, root: Path | None = None) -> str | None:
             if duel:
                 parts.append(f"A/B в цикле: n={duel.get('n')} · {duel.get('verdict')}")
         return NL.join(parts)
+    if cmd == "/drift":
+        state = base / "data" / "state.json"
+        if not state.exists():
+            return "Детекторы ещё не получали данных: нужен цикл со сделками."
+        rep = json.loads(state.read_text(encoding="utf-8")).get("drift_report") or {}
+        if not rep:
+            return "Детекторы ещё не получали данных: нужен цикл со сделками."
+        dets = rep.get("detectors") or {}
+        return (f"наблюдений {rep.get('seen', 0)} · тревог {rep.get('alarms', 0)}\n"
+                + " · ".join(f"{k}: {v.get('срабатываний')}" for k, v in dets.items())
+                + (f"\nпоследняя: {rep.get('detected_at')}" if rep.get("detected_at") else ""))
     if cmd == "/why":
         state = base / "data" / "state.json"
         if not state.exists():

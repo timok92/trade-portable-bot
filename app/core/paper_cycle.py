@@ -12,6 +12,7 @@ from datetime import date
 from app.core import killswitch
 from app.core.champion import Duel
 from app.core.paper import PaperBroker
+from app.features.drift import DriftEnsemble
 from app.core.protections import Protections
 from app.core.risk import evaluate
 from app.features.indicators import atr, donchian, rsi
@@ -20,7 +21,7 @@ from app.features.indicators import atr, donchian, rsi
 def _empty_state(deposit: float) -> dict:
     return {"broker": PaperBroker().to_dict(), "guard": Protections().to_dict(),
             "equity": deposit, "trades_today": 0, "day": "", "journal": [],
-            "last_cycle": "", "last_bar": ""}
+            "last_cycle": "", "last_bar": "", "drift": DriftEnsemble().to_dict()}
 
 
 def _challenger_r(pos: dict, bars: list[dict], last_index: int, alt: dict) -> float:
@@ -59,6 +60,7 @@ def run_cycle(bars_by_ticker: dict, state: dict | None, profile: dict, deposit: 
     broker = PaperBroker.from_dict(st.get("broker"))
     guard = Protections.from_dict(st.get("guard"))
     duel = Duel.from_dict(st.get("duel"))
+    drift = DriftEnsemble.from_dict(st.get("drift"))
     alt = dict(profile.get("challenger") or {"stop_atr": 1.0, "rr_min": 1.5})
     guard.p.update({k: v for k, v in profile.items() if k in guard.p})
     equity = float(st.get("equity") or deposit)
@@ -96,6 +98,11 @@ def run_cycle(bars_by_ticker: dict, state: dict | None, profile: dict, deposit: 
             # защита считает шагом бар ЗАКРЫТИЯ, иначе кулдаун не успевает включиться
             guard.on_fill(ticker, pos["outcome"], last, pnl_pct, equity)
             duel.observe(round(r_mult, 4), _challenger_r(pos, bars, last, alt))
+            # дрейф считаем по исходу: 1 = убыток. Детекторы копятся между циклами.
+            alarm = drift.update(1 if pos["outcome"] == 0 else 0, now_iso)
+            if alarm["drift"]:
+                st["drift_event"] = {"ts": now_iso, "votes": alarm["votes"],
+                                      "seen": drift.seen}
             closed += 1
 
         if killswitch.stopped():
@@ -140,7 +147,8 @@ def run_cycle(bars_by_ticker: dict, state: dict | None, profile: dict, deposit: 
                "protections": guard.report(), "duel": duel.to_dict(),
                "equity_curve": (list(st.get("equity_curve") or []) + [
                    {"ts": now_iso, "equity": equity}])[-500:],
-               "duel_verdict": duel.verdict(), "last_cycle": now_iso,
+               "duel_verdict": duel.verdict(), "drift": drift.to_dict(),
+               "drift_report": drift.report(), "last_cycle": now_iso,
                "last_bar": max((str(bars_by_ticker[t][-1]["date"]) for t in bars_by_ticker
                                 if bars_by_ticker[t]), default=""),
                "cycle": {"opened": opened, "closed": closed, "skipped": skipped}})

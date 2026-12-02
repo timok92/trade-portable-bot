@@ -7,13 +7,11 @@
 """
 from __future__ import annotations
 import argparse
-import ctypes
 import json
 import socket
 import subprocess
 import sys
 import time
-from ctypes import wintypes
 from datetime import datetime
 from pathlib import Path
 
@@ -25,17 +23,7 @@ LOG = LOGS / "watchdog.log"
 NO_WINDOW = 0x08000000
 
 
-def alive(pid: int) -> bool:
-    kernel32 = ctypes.windll.kernel32
-    handle = kernel32.OpenProcess(0x1000, False, pid)
-    if not handle:
-        return False
-    try:
-        code = wintypes.DWORD()
-        kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
-        return code.value == 259          # STILL_ACTIVE
-    finally:
-        kernel32.CloseHandle(handle)
+from app.core.process import alive      # одна реализация проверки pid на весь проект
 
 
 def port_open(port: int, host: str = "127.0.0.1", timeout: float = 0.3) -> bool:

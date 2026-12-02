@@ -103,7 +103,8 @@ def _shell(title, active, body):
     links = [("/", "Дашборд"), ("/positions", "Позиции"), ("/journal", "Журнал"),
              ("/backtest", "Бэктест"), ("/strategies", "Стратегии"),
              ("/protections", "Защиты"), ("/control", "Управление"),
-             ("/risk", "Риск"), ("/dom", "Стакан"), ("/news", "Новости"),
+             ("/risk", "Риск"), ("/drift", "Дрейф"), ("/dom", "Стакан"),
+             ("/news", "Новости"),
              ("/ai", "AI-панель"),
              ("/duel", "A/B"), ("/bets", "Ставки")]
     nav = "".join(f'<a class="{"on" if h == active else ""}" href="{h}">{n}</a>' for h, n in links)
@@ -253,6 +254,32 @@ def page_dom() -> str:
              'MOEX-стакан без подписки ALGOPACK недоступен, поэтому панель работает на крипте '
              '(бесплатный публичный источник, без ключа).</div>')
     return _shell("Стакан (DOM)", "/dom", body)
+
+
+def page_drift() -> str:
+    st = _load_state() or {}
+    rep = st.get("drift_report") or {}
+    if not rep:
+        return _shell("Дрейф", "/drift",
+                      '<div class="empty">Детекторы ещё не получали данных: нужен хотя бы один '
+                      'закрытый цикл с сделками (python tools/paper_cycle.py).</div>')
+    event = st.get("drift_event") or {}
+    body = f'''<div class="grid">
+<div class="card"><div class="k">Наблюдений</div><div class="v">{rep.get("seen", 0)}</div></div>
+<div class="card"><div class="k">Тревог</div><div class="v">{rep.get("alarms", 0)}</div></div>
+<div class="card"><div class="k">Последняя</div><div class="v">{rep.get("detected_at") or "нет"}</div></div>
+<div class="card"><div class="k">Голосов нужно</div><div class="v">{rep.get("votes", 2)} из 3</div></div></div>'''
+    rows = [{"детектор": k, "срабатываний": v.get("срабатываний")}
+            for k, v in (rep.get("detectors") or {}).items()]
+    body += _table(rows, ["детектор", "срабатываний"])
+    if event:
+        body += (f'<div class="empty" style="margin-top:12px">Последняя тревога: {event.get("ts")} · '
+                 f'детекторы: {", ".join(event.get("votes") or [])} · '
+                 f'наблюдение {event.get("seen")}</div>')
+    body += ('<div class="sub" style="margin-top:12px">Поток — исходы сделок (1 = убыток). '
+             'Тревога означает: серия перестала быть похожа на базовую, пора перекалибровать. '
+             'Сама по себе она ничего не покупает и не продаёт.</div>')
+    return _shell("Дрейф", "/drift", body)
 
 
 def page_news(digest: bool = False) -> str:
@@ -535,7 +562,8 @@ class Handler(BaseHTTPRequestHandler):
                   "/journal": page_journal, "/backtest": page_backtest,
                   "/strategies": page_strategies, "/protections": page_protections,
                   "/control": page_control, "/risk": page_risk, "/dom": page_dom,
-                  "/why": page_why, "/news": page_news, "/ai": page_ai,
+                  "/why": page_why, "/news": page_news, "/drift": page_drift,
+                  "/ai": page_ai,
                   "/duel": page_duel, "/bets": page_bets}
         if self.path.startswith("/journal.csv"):
             body = journal_csv().encode("utf-8-sig")

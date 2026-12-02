@@ -76,6 +76,18 @@ def main(argv=None) -> int:
         TelegramAPI(bot_env.token()).send(ids[0], args.send)
         print("отправлено")
         return 0
+    pid_file = ROOT / "logs" / "bot.pid"
+    pid_file.parent.mkdir(parents=True, exist_ok=True)
+    from app.core.process import alive
+    try:
+        other = int(pid_file.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        other = 0
+    if other and other != os.getpid() and alive(other):
+        # два поллера = 409 Conflict и падение обоих; второй экземпляр обязан уйти
+        print(f"бот уже запущен (pid {other}) — второй экземпляр не нужен")
+        return 0
+
     token = bot_env.token()
     if not token:
         print("нет TELEGRAM_BOT_TOKEN (tools/.env Джарвиса) — бот не запущен")
@@ -91,12 +103,15 @@ def main(argv=None) -> int:
         return 2
     runner = BotRunner(api, bot_env.allowed_ids())
     runner.register_self()
-    pid_file = ROOT / "logs" / "bot.pid"
-    pid_file.parent.mkdir(parents=True, exist_ok=True)
     pid_file.write_text(str(os.getpid()), encoding="utf-8")
-    print("бот запущен")
+    print("бот запущен", flush=True)
+    import time
     while True:
-        runner.poll_once()
+        try:
+            runner.poll_once()
+        except Exception as exc:                     # сеть/409/таймаут: бот не должен умирать
+            print(f"поллинг: ошибка {type(exc).__name__} — пауза 10 с", flush=True)
+            time.sleep(10)
 
 
 if __name__ == "__main__":

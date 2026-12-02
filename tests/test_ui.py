@@ -6,10 +6,11 @@ from app.ui import server as ui
 from app.ui.server import (page, page_ai, page_backtest, page_bets, page_control,
                            page_dashboard, page_duel, page_journal, page_positions,
                            page_protections, page_risk, page_strategies, page_why,
-                           page_dom, page_news, journal_csv, serve, status)
+                           page_dom, page_news, page_drift, journal_csv, serve, status)
 
 PAGES = ("/", "/positions", "/journal", "/backtest", "/strategies",
-         "/protections", "/control", "/risk", "/dom", "/news", "/ai", "/duel", "/bets")
+         "/protections", "/control", "/risk", "/drift", "/dom", "/news", "/ai",
+         "/duel", "/bets")
 
 
 def test_status_and_pages():
@@ -111,6 +112,28 @@ def test_news_page_empty_and_digest(monkeypatch):
 def test_journal_csv_shape():
     text = journal_csv()
     assert text.splitlines()[0] == "ts;ticker;p;outcome;note"
+
+
+def test_drift_page_without_data_is_honest():
+    assert "Детекторы ещё не получали" in page_drift()
+
+
+def test_drift_page_shows_report(monkeypatch):
+    old = ui.STATE
+    import json as _json
+    import tempfile
+    from pathlib import Path as _P
+    tmp = _P(tempfile.mkdtemp()) / "state.json"
+    tmp.write_text(_json.dumps({"drift_report": {"seen": 12, "alarms": 1, "votes": 2,
+                                                  "detected_at": "2026-12-02T10:00:00",
+                                                  "detectors": {"adwin": {"срабатываний": 3}}}}),
+                   encoding="utf-8")
+    ui.STATE = tmp
+    try:
+        html = page_drift()
+        assert "12" in html and "adwin" in html and "2026-12-02T10:00:00" in html
+    finally:
+        ui.STATE = old
 
 
 def test_why_page_without_trade_is_honest():
