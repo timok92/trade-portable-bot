@@ -34,6 +34,13 @@ def _stocks() -> list[dict]:
              "market": "stock", "board": "TQBR"} for r in rows if r.get("SECID")]
 
 
+CUR_NAMES = {"USD": "Доллар США / рубль", "EUR": "Евро / рубль", "CNY": "Юань / рубль",
+             "GBP": "Фунт / рубль", "JPY": "Иена / рубль", "CHF": "Франк / рубль",
+             "TRY": "Лира / рубль", "KZT": "Тенге / рубль", "BYN": "Белорусский рубль",
+             "HKD": "Гонконгский доллар / рубль", "INR": "Рупия / рубль",
+             "AMD": "Драм / рубль", "AED": "Дирхам / рубль"}
+
+
 def _currency() -> list[dict]:
     rows = _rows(f"{ISS}/engines/currency/markets/selt/securities.json?iss.meta=off")
     out = []
@@ -45,7 +52,9 @@ def _currency() -> list[dict]:
             continue
         if r.get("BOARDID") not in ("CETS", None) and r.get("BOARDID") != "CETS":
             continue
-        out.append({"symbol": sid, "name": r.get("SHORTNAME") or sid, "market": "currency",
+        code = next((c for c in CUR_NAMES if sid.startswith(c)), "")
+        human = CUR_NAMES.get(code, r.get("SHORTNAME") or sid)
+        out.append({"symbol": sid, "name": f"{human} ({sid})", "market": "currency",
                     "board": r.get("BOARDID") or "CETS"})
     return out
 
@@ -68,9 +77,9 @@ def _futures() -> list[dict]:
         sid = str(r.get("SECID") or "")
         if sid[:2] in ("Si", "RT", "BR", "NG", "GD", "MX", "SR"):
             keep.append({"symbol": sid, "name": r.get("SHORTNAME") or sid, "market": "futures",
-                         "board": "RFUD"})
-    keep.sort(key=lambda x: x["symbol"])
-    return keep[:14]
+                         "board": "RFUD", "until": r.get("LASTTRADEDATE") or ""})
+    keep.sort(key=lambda x: (x.get("until") or "9999", x["symbol"].lower()))
+    return keep[:60]
 
 
 def build(force: bool = False) -> dict:
@@ -95,16 +104,56 @@ def all_items() -> list[dict]:
     return items
 
 
+TRANS = {"а":"a","б":"b","в":"v","г":"g","д":"d","е":"e","ё":"e","ж":"zh","з":"z",
+         "и":"i","й":"y","к":"k","л":"l","м":"m","н":"n","о":"o","п":"p","р":"r",
+         "с":"s","т":"t","у":"u","ф":"f","х":"h","ц":"c","ч":"ch","ш":"sh","щ":"sch",
+         "ъ":"","ы":"y","ь":"","э":"e","ю":"yu","я":"ya"}
+
+
+def translit(text: str) -> str:
+    return "".join(TRANS.get(ch, ch) for ch in (text or "").lower())
+
+
+def _score(item: dict, q: str, q_lat: str) -> int:
+    sym = (item.get("symbol") or "").lower()
+    name = (item.get("name") or "").lower()
+    if sym == q:
+        return 100
+    if item.get("market") == "futures" and sym.startswith(q):
+        return 95
+    if sym.startswith(q):
+        return 90
+    if q_lat and sym.startswith(q_lat):
+        return 85
+    if q and name.startswith(q):
+        return 80
+    if q and any(word.startswith(q) for word in name.split()):
+        return 70
+    if q_lat and translit(name).startswith(q_lat):
+        return 65
+    if q and q in name:
+        return 55
+    if q_lat and q_lat in translit(name):
+        return 45
+    if item.get("market") == "futures" and sym[:2] == q[:2] and len(q) <= 3:
+        return 60
+    if q and q in sym:
+        return 40
+    return 0
+
+
 def search(query: str, limit: int = 20) -> list[dict]:
     q = (query or "").strip().lower()
     if not q:
         return []
-    items = all_items()
-    exact = [i for i in items if i["symbol"].lower() == q]
-    starts = [i for i in items if i["symbol"].lower().startswith(q) and i not in exact]
-    names = [i for i in items if q in (i.get("name") or "").lower()
-             and i not in exact and i not in starts]
-    return (exact + starts + names)[:limit]
+    q_lat = translit(q)
+    scored = []
+    for item in all_items():
+        score = _score(item, q, q_lat)
+        if score:
+            scored.append((score, item))
+    scored.sort(key=lambda pair: (-pair[0], pair[1]["symbol"]))
+    return [item for _, item in scored[:limit]]
 
 
 def find(symbol: str) -> dict | None:
