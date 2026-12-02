@@ -153,6 +153,8 @@ body:has(#tpSideChk:checked){padding-left:0}
   </div>
   <div class="ico" id="alertBtn" data-tip="Алерты: клик — режим постановки, затем клик по графику. Срабатывает один раз">🔔</div>
   <div class="ico" id="replayBtn" data-tip="Replay: проигрывание истории свеча за свечой (клик — старт/стоп)">▶️</div>
+  <a class="ico" id="assetLink" href="/asset" target="_blank" rel="noopener"
+     data-tip="Об активе: описание из ISS, история, новости, совет ИИ">ℹ️</a>
   <div class="ico" id="shotBtn" data-tip="Скриншот: сохранить график PNG с наложениями">📷</div>
   <div id="connDot" class="demo" data-tip="Индикатор соединения: зелёный live / жёлтый lag / красный offline / синий DEMO"></div>
 </div>
@@ -190,6 +192,20 @@ body:has(#tpSideChk:checked){padding-left:0}
    <b style="color:var(--txt)">Новости по активу</b>
    <button id="assetAi" style="margin-left:8px;background:#1c2129;border:1px solid var(--border);
      color:inherit;border-radius:6px;padding:2px 8px;cursor:pointer;font-size:11px">Анализ ИИ</button>
+   <button id="assetAdvice" style="margin-left:4px;background:#1c2129;border:1px solid var(--border);
+     color:inherit;border-radius:6px;padding:2px 8px;cursor:pointer;font-size:11px">Совет ИИ</button>
+   <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center">
+     <input id="newsQ" placeholder="поиск по новостям" autocomplete="off"
+       style="flex:1;min-width:140px;padding:4px 8px;background:#11161d;color:inherit;
+       border:1px solid var(--border);border-radius:6px;font-size:11.5px">
+     <select id="newsHours" style="padding:4px;background:#11161d;color:inherit;border:1px solid var(--border);border-radius:6px;font-size:11px">
+       <option value="0">всё время</option><option value="24">24 часа</option>
+       <option value="168">7 дней</option><option value="720">30 дней</option>
+     </select>
+     <select id="newsScope" style="padding:4px;background:#11161d;color:inherit;border:1px solid var(--border);border-radius:6px;font-size:11px">
+       <option value="asset">по активу</option><option value="all">вся лента</option>
+     </select>
+   </div>
    <div id="assetNewsBody" style="margin-top:6px">загрузка…</div>
  </div>
   <div id="indPanel" data-tip="Панель индикаторов: RSI/MACD/объём — сворачиваемые окна под графиком">Панель индикаторов (свернуть/развернуть)</div>
@@ -544,14 +560,46 @@ function renderFootprint(){
 async function loadAssetNews(){
   const body=document.getElementById('assetNewsBody'); if(!body) return;
   body.textContent='загрузка…';
+  const q=(document.getElementById('newsQ')||{}).value||'';
+  const hours=(document.getElementById('newsHours')||{}).value||'0';
+  const scope=(document.getElementById('newsScope')||{}).value||'asset';
+  const url='/api/news?symbol='+encodeURIComponent(SYM)+'&q='+encodeURIComponent(q)
+    +'&hours='+encodeURIComponent(hours)+'&scope='+encodeURIComponent(scope);
   try{
-    const rows=await (await fetch('/api/news?symbol='+encodeURIComponent(SYM))).json();
-    if(!rows.length){ body.textContent='новостей по этому активу нет'; return; }
-    body.innerHTML=rows.slice(0,6).map(r=>'<div style="padding:2px 0">'+
-      '<span style="color:var(--muted)">'+r.ts.slice(0,10)+'</span> · '+
-      '<a href="#" onclick="return false" style="color:var(--txt);text-decoration:none">'+r.title+'</a></div>').join('');
+    const rows=await (await fetch(url)).json();
+    if(!rows.length){
+      body.textContent = q ? 'по запросу «'+q+'» ничего нет'
+        : (scope==='asset' ? 'новостей по этому активу нет' : 'в ленте пусто');
+      return;
+    }
+    body.innerHTML=rows.slice(0,8).map(r=>'<div style="padding:2px 0">'+
+      '<span style="color:var(--muted)">'+(r.ts||'').slice(0,10)+'</span> · '+
+      (r.url?'<a href="'+r.url+'" target="_blank" rel="noopener" style="color:var(--txt);text-decoration:none">'+r.title+'</a>'
+           :'<span style="color:var(--txt)">'+r.title+'</span>')+'</div>').join('');
   }catch(e){ body.textContent='новости недоступны'; }
 }
+(function(){
+  const q=document.getElementById('newsQ');
+  if(q) q.addEventListener('input', ()=>{ clearTimeout(window._newsT); window._newsT=setTimeout(loadAssetNews,300); });
+  ['newsHours','newsScope'].forEach(id=>{
+    const el=document.getElementById(id); if(el) el.addEventListener('change', loadAssetNews);
+  });
+})();
+document.getElementById('assetAdvice').onclick=async function(){
+  const body=document.getElementById('assetNewsBody');
+  const btn=this; btn.disabled=true;
+  body.textContent='ИИ думает над советом…';
+  try{
+    const r=await (await fetch('/api/advice?symbol='+encodeURIComponent(SYM)+'&tf='+encodeURIComponent(TF))).json();
+    const pct=Math.round((r.p_up||0)*100);
+    body.innerHTML='<div style="margin:2px 0"><b>правило:</b> '+r.rule+
+      ' <span style="color:var(--muted)">(рост '+pct+'% · уверенность '+(r.confidence||'—')+')</span></div>'
+      +'<div style="margin-top:4px;white-space:pre-wrap;color:var(--txt)">'+r.text+'</div>'
+      +'<div style="margin-top:4px;font-size:10.5px;color:var(--muted)">основано на новостях: '
+      +(r.sources||[]).length+' шт. Это не гарантия доходности и не приказ торговать.</div>';
+  }catch(e){ body.textContent='совет недоступен'; }
+  btn.disabled=false;
+};
 document.getElementById('assetAi').onclick=async function(){
   const body=document.getElementById('assetNewsBody');
   body.textContent='ИИ анализирует новости…';
@@ -606,6 +654,8 @@ async function loadHistory(){
 }
 
 /* ---------- WebSocket: переподписка при смене тикера/ТФ ---------- */
+(function(){ const al=document.getElementById('assetLink');
+  if(al && typeof SYM!=='undefined') al.href='/asset?symbol='+encodeURIComponent(SYM); })();
 function connect(){
   if(ws){ws.onclose=null; ws.close();}
   book=[]; $('book').innerHTML=''; $('tape').innerHTML='';
@@ -731,7 +781,9 @@ function sparkLine(a){
 function updPct(){ /* % за день берём из miniTicker текущего тикера */ }
 
 /* ---------- Переключение тикера / таймфрейма ---------- */
-function switchSym(s){ SYM=s; $('symSelect').value=s; $('tkTitle').textContent='Новая заявка — '+s; connect(); loadHistory(); }
+function switchSym(s){ SYM=s; $('symSelect').value=s; $('tkTitle').textContent='Новая заявка — '+s;
+  const al=document.getElementById('assetLink'); if(al) al.href='/asset?symbol='+encodeURIComponent(s);
+  connect(); loadHistory(); }
 document.querySelectorAll('.tf').forEach(el=>el.onclick=()=>{
   document.querySelectorAll('.tf').forEach(e=>e.classList.remove('active'));
   el.classList.add('active'); TF=el.dataset.tf; connect(); loadHistory();

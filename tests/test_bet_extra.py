@@ -30,6 +30,7 @@ def test_movement_custom_threshold(tmp_path):
 def test_oddsapi_without_key_is_honest(monkeypatch):
     from app.bet import oddsapi
     monkeypatch.delenv("ODDS_API_KEY", raising=False)
+    monkeypatch.setattr(oddsapi, "key", lambda: "")   # ключ может лежать в deploy/keys.env
     ok, why = oddsapi.available()
     assert ok is False and "ключ" in why
     assert oddsapi.odds() == [] and oddsapi.sports() == []

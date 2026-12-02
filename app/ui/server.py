@@ -650,6 +650,16 @@ def page_events(sid: str, league: str = "", stake: float | None = None,
         source = "Pinnacle (live)" if rows else ""
     except Exception:
         rows = []
+    try:
+        from app.bet import oddsapi
+        extra = oddsapi.best_lines()
+        if extra:
+            seen = {(r["home"].lower(), r["away"].lower()) for r in rows}
+            fresh = [r for r in extra if (r["home"].lower(), r["away"].lower()) not in seen]
+            rows = (rows + fresh)[:40]
+            source = (source + " + The Odds API") if source else "The Odds API"
+    except Exception:                    # noqa: BLE001 — лимит/сеть
+        pass
     if not rows:                      # фолбэк: наш архив закрывающих кэфов
         try:
             sample = lines.sample(12)
@@ -965,13 +975,70 @@ def page_learn(answered: str = "") -> str:
     return _shell("Обучение", "/learn", body)
 
 
+def page_asset(symbol: str = "") -> str:
+    """Карточка актива: описание из ISS, история по свечам, новости, совет ИИ."""
+    from app.data import aliases, profile
+    sym = chartview.normalize((symbol or "").strip().upper())
+    item = moex_catalog.find(sym) or {}
+    name = item.get("name") or sym
+    desc = profile.description(sym)
+    hist = profile.history(sym)
+    rows = [(k, v) for k, v in profile.labeled(desc)]
+    if not rows:
+        rows = [("Название", name), ("Тип", item.get("type", "—")),
+                ("Источник", "ISS не отдал описание — факты не выдумываем")]
+    table = "".join(f'<tr><td style="padding:5px 10px;color:var(--muted)">{html.escape(k)}</td>'
+                    f'<td style="padding:5px 10px">{html.escape(str(v))}</td></tr>'
+                    for k, v in rows)
+    kpis = ""
+    if hist.get("bars"):
+        def pct(v):
+            if v is None:
+                return "—"
+            color = "var(--green)" if v >= 0 else "var(--red)"
+            return f'<span style="color:{color}">{v:+.2f}%</span>'
+        kpis = ('<div class="grid" style="margin-bottom:12px">'
+                f'<div class="card"><div class="k">Цена</div><div class="v">{hist["last"]}</div></div>'
+                f'<div class="card"><div class="k">1 месяц</div><div class="v">{pct(hist.get("change_1m"))}</div></div>'
+                f'<div class="card"><div class="k">3 месяца</div><div class="v">{pct(hist.get("change_3m"))}</div></div>'
+                f'<div class="card"><div class="k">Год</div><div class="v">{pct(hist.get("change_1y"))}</div></div>'
+                f'<div class="card"><div class="k">Максимум / минимум</div>'
+                f'<div class="v">{hist["high"]} / {hist["low"]}</div></div>'
+                f'<div class="card"><div class="k">Свечей в истории</div><div class="v">{hist["bars"]}</div></div>'
+                '</div>')
+    body = (f'<div class="sub">Актив <b>{html.escape(name)}</b> · тикер {html.escape(sym)} · '
+            f'источник описания: MOEX ISS</div>{kpis}'
+            f'<div class="card"><div class="k">О бумаге</div>'
+            f'<table style="border-collapse:collapse;margin-top:6px">{table}</table></div>'
+            '<div class="card" style="margin-top:12px"><div class="k">Совет по активу</div>'
+            '<div class="sub">правило по вероятности + разбор локального ИИ; новости — по тикеру</div>'
+            f'<button id="adv" style="margin-top:8px;padding:7px 14px">Совет ИИ</button>'
+            '<div id="advOut" style="margin-top:8px;white-space:pre-wrap"></div></div>'
+            '<script>(function(){var b=document.getElementById("adv"),o=document.getElementById("advOut");'
+            f'b.onclick=async function(){{o.textContent="ИИ думает…";'
+            f'var r=await (await fetch("/api/advice?symbol={html.escape(sym)}&tf=1D")).json();'
+            'o.innerHTML="<b>правило:</b> "+r.rule+"<br><br>"+r.text;};})();</script>')
+    return _shell(f"Актив {sym}", "/asset", body)
+
+
 def page_bet(message: str = "") -> str:
     stats = bets.stats(ROOT / "data" / "bets.db")
+    try:
+        from app.bet import oddsapi
+        api_ok, api_why = oddsapi.available()
+    except Exception:                    # noqa: BLE001
+        api_ok, api_why = False, "модуль недоступен"
+    body_top = ('<div class="strip" style="margin-bottom:10px">'
+                '<a class="pill" href="/events">События и линии →</a> '
+                '<a class="pill" href="/events?top=1">Топ-лиги →</a> '
+                f'<span class="pill">The Odds API: {"ключ задан" if api_ok else "нет ключа"}</span>'
+                '</div>')
     body = f'''<div class="grid">
 <div class="card"><div class="k">Ставок в журнале</div><div class="v">{stats["n"]}</div></div>
 <div class="card"><div class="k">Рассчитано</div><div class="v">{stats["settled"]}</div></div>
 <div class="card"><div class="k">Побед</div><div class="v">{stats["wins"]}</div></div>
 <div class="card"><div class="k">CLV средний</div><div class="v">{stats["clv_mean"]}</div></div></div>'''
+    body = body_top + body
     if message:
         body += f'<div class="empty" style="margin-top:12px">{html.escape(message)}</div>'
     body += f'<div class="sub">P&L журнала: <b>{bets.pnl()}</b> банка · закрыто: {stats["settled"]}</div>'
@@ -1212,18 +1279,35 @@ class Handler(BaseHTTPRequestHandler):
                     row["change"] = quote.get("change")
                 return self._json(rows)
             if path == "/api/news":
+                # Поиск и фильтры: symbol (по активу), q (подстрока), hours (свежесть),
+                # scope=all (вся лента). Посторонние новости не подставляем: пусто = пусто.
+                from datetime import datetime, timedelta, timezone
                 from app.data import news as news_db
                 sym = (qs.get("symbol", [""])[0] or "").upper()
-                item = moex_catalog.find(sym) or {}
-                words = [sym] + ([w for w in (item.get("name") or "").split() if len(w) > 3])
-                rows_all = news_db.latest(300)
-                hits = [r for r in rows_all
-                        if any(w.lower() in (r.get("title", "") + " " + r.get("body", "")).lower()
-                               for w in words)]
-                if not hits:
-                    hits = rows_all[:5]
-                return self._json([{"ts": r["ts"], "source": r["source"],
-                                    "title": r["title"]} for r in hits[:10]])
+                q = (qs.get("q", [""])[0] or "").strip().lower()
+                scope = (qs.get("scope", ["asset"])[0] or "asset").lower()
+                hours_raw = (qs.get("hours", ["0"])[0] or "0")
+                hours = int(hours_raw) if hours_raw.isdigit() else 0
+                rows_all = news_db.latest(1000)   # вся база: старое тоже должно находиться
+                if hours:
+                    cut = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+                    rows_all = [r for r in rows_all if str(r.get("ts", "")) >= cut[:19]]
+                if q:
+                    rows_all = [r for r in rows_all
+                                if q in (str(r.get("title", "")) + " " + str(r.get("body", ""))).lower()]
+                if scope == "asset" and sym:
+                    from app.data.aliases import words_for
+                    item = moex_catalog.find(sym) or {}
+                    words = words_for(sym, item.get("name") or "") or [sym]
+                    def _hit(row, fields):
+                        text = " ".join(str(row.get(f, "")) for f in fields).lower()
+                        return any(w.lower() in text for w in words)
+                    titled = [r for r in rows_all if _hit(r, ("title",))]
+                    # для актива — только заголовок: упоминание в теле даёт случайные темы
+                    rows_all = titled
+                return self._json([{"ts": r.get("ts", ""), "source": r.get("source", ""),
+                                    "title": r.get("title", ""), "url": r.get("url", "")}
+                                   for r in rows_all[:12]])
             if path == "/api/asset_ai":
                 from app.data import news as news_db
                 from app.llm import client as brain
@@ -1290,6 +1374,44 @@ class Handler(BaseHTTPRequestHandler):
                                        "sources": [h.get("title", "") for h in hits]})
                 except Exception as exc:      # noqa: BLE001
                     return self._json({"ok": False, "reason": type(exc).__name__})
+            if path == "/api/advice":
+                # Совет по активу: правило по вероятности + разбор локального ИИ.
+                # Правило и модель показываются раздельно — это не «единая истина».
+                sym = chartview.normalize((qs.get("symbol", [""])[0] or "").upper())
+                tf = qs.get("tf", ["1D"])[0]
+                rows = chartview.bars(sym, tf, 240)
+                f = forecast.probability(rows)
+                p_up = float(f.get("p_up") or 0.5)
+                if p_up >= 0.6:
+                    rule = "лонг: вероятность роста выше 60 %"
+                elif p_up <= 0.4:
+                    rule = "избегать/шорт-риск: вероятность роста ниже 40 %"
+                else:
+                    rule = "наблюдать: сигнала нет (40–60 %)"
+                from app.data import aliases, news as news_db   # moex_catalog — модульный
+                item = moex_catalog.find(sym) or {}
+                words = aliases.words_for(sym, item.get("name") or "")
+                hits = [r for r in news_db.latest(1000)
+                        if any(w in str(r.get("title", "")).lower() for w in words)][:6] if words else []
+                state = _load_state() or {}
+                question = (
+                    f"Актив {item.get('name') or sym} ({sym}). Вероятность роста по свечам "
+                    f"{p_up:.0%}, признаки: {f.get('parts')}. Свежие новости: "
+                    + "; ".join(h.get("title", "") for h in hits[:4])
+                    + ". Ответь как риск-менеджер, кратко: 1) что делать сейчас "
+                      "(покупать / держать / избегать / ждать) 2) три причины 3) два риска "
+                      "4) что отменит этот вывод. Без обещаний доходности."
+                )
+                try:
+                    from app.llm import client as brain
+                    res = brain.ask(question, hits, state, max_tokens=320)
+                    text, tok_s = res["text"], res.get("tok_s")
+                except Exception as exc:            # noqa: BLE001 — мозг не поднят
+                    text, tok_s = f"мозг недоступен: {type(exc).__name__}", None
+                return self._json({"ok": True, "symbol": sym, "p_up": round(p_up, 3),
+                                   "rule": rule, "confidence": f.get("confidence"),
+                                   "text": text, "tok_s": tok_s,
+                                   "sources": [h.get("title", "") for h in hits]})
             if path == "/api/forecast":
                 sym = chartview.normalize((qs.get("symbol", [""])[0] or "").upper())
                 tf_raw = qs.get("tf", ["1D"])[0]
@@ -1408,6 +1530,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/terminal":
             return _redirect(self, "/chart")
+        if path == "/asset":
+            params = parse_qs(urlparse(self.path).query)
+            self._send_html(page_asset(params.get("symbol", [""])[0]).encode())
+            return
         if path == "/events":
             params = parse_qs(urlparse(self.path).query)
             stake_raw = params.get("stake", [""])[0]
