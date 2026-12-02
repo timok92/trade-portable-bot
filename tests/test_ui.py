@@ -114,8 +114,14 @@ def test_journal_csv_shape():
     assert text.splitlines()[0] == "ts;ticker;p;outcome;note"
 
 
-def test_drift_page_without_data_is_honest():
-    assert "Детекторы ещё не получали" in page_drift()
+def test_drift_page_without_data_is_honest(tmp_path):
+    # не читаем живой data/state.json: тест обязан быть независим от прогонов
+    old = ui.STATE
+    ui.STATE = tmp_path / "state.json"
+    try:
+        assert "Детекторы ещё не получали" in page_drift()
+    finally:
+        ui.STATE = old
 
 
 def test_drift_page_shows_report(monkeypatch):
