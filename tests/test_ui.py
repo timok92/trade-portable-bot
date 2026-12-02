@@ -19,7 +19,7 @@ def test_status_and_pages():
     assert "Трейдинг" in page() and ("oklch" in page() or "--bg" in page())
     assert "Позиции" in page_dashboard()
     assert "Нет данных" in page_positions()
-    assert ("Записей нет" in page_journal()) or ("Нет данных" in page_journal())
+    assert ("Сделок нет" in page_journal()) or ("журнал пуст" in page_journal())
     bt = page_backtest()
     assert "walk-forward" in bt or "Калибровки нет" in bt
     assert "18+" in page_bets()
