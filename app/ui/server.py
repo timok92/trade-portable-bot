@@ -211,8 +211,8 @@ def _shell(title, active, body):
     return f"""<!doctype html><html lang="ru"><meta charset="utf-8">
 <title>{title} — trade-portable</title><style>{CSS}</style>
 <main><h1>{title}</h1>
-<input type="checkbox" id="gstripToggle" hidden>
-<label for="gstripToggle" title="Свернуть/развернуть панель состояния" style="display:inline-block;
+<input type="checkbox" id="gstripChk" hidden>
+<label for="gstripChk" title="Свернуть/развернуть панель состояния" style="display:inline-block;
   margin:0 0 8px;padding:3px 9px;border:1px solid var(--line);border-radius:8px;cursor:pointer;
   font-size:12px">▾ статусы</label>
 <div class="gstrip">
@@ -222,15 +222,15 @@ def _shell(title, active, body):
   <span class="pill">данные: {data_now}</span>
   <span class="pill">сводка: {checked_now}</span>
 </div>
-<style>#gstripToggle:checked ~ .gstrip{{display:none}}
-.gstrip{{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}}</style>
+<style>.gstrip{{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}}
+#gstripChk:checked ~ .gstrip{{display:none}}</style>
 {_capital_line()}
-<input type="checkbox" id="navToggle" hidden>
-<label for="navToggle" title="Свернуть/развернуть меню" style="display:inline-block;
+<input type="checkbox" id="sideChk" hidden>
+<label for="sideChk" title="Свернуть/развернуть меню" style="display:inline-block;
   margin:0 0 10px;padding:4px 10px;border:1px solid var(--line);border-radius:8px;
   cursor:pointer;font-size:13px">☰ меню</label>
 <div class="side" id="side"><nav>{nav}</nav></div>
-<style>#navToggle:checked ~ .side{{display:none}}</style>{body}</main>
+<style>#sideChk:checked ~ .side{{display:none}}</style>{body}</main>
 <script>
 document.addEventListener('keydown', function (e) {{
   if (!e.altKey) return;
@@ -1552,6 +1552,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(port: int = 8791, host: str = "127.0.0.1") -> ThreadingHTTPServer:
+    try:                       # отметка сборки: по ней ensure_up видит устаревший процесс
+        (ROOT / "logs" / "ui.build").write_text(str(int(__import__("time").time())),
+                                                encoding="utf-8")
+    except OSError:
+        pass
     return ThreadingHTTPServer((host, port), Handler)
 
 

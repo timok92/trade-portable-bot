@@ -56,8 +56,34 @@ def ensure_brain() -> str:
     return f"мозг: запущен (pid {proc.pid}), модель грузится ~20 с"
 
 
+def _code_newer() -> bool:
+    stamp = LOGS / "ui.build"
+    if not stamp.exists():
+        return True
+    built = stamp.stat().st_mtime
+    newest = max((p.stat().st_mtime for p in (ROOT / "app").rglob("*.py")), default=0)
+    return newest > built + 1
+
+
 def ensure_ui() -> str:
     port = int(_cfg()["ports"]["ui"])
+    if port_open(port) and _code_newer():
+        import urllib.request
+        # код новее процесса: старый сервер отвечает старой вёрсткой — перезапускаем
+        try:
+            subprocess.run(["powershell", "-NoProfile", "-Command",
+                            "Get-NetTCPConnection -LocalPort %d -State Listen | "
+                            "ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }" % port],
+                           capture_output=True, timeout=30)
+        except Exception:
+            pass
+        for _ in range(20):
+            if not port_open(port):
+                break
+            import time
+            time.sleep(0.25)
+        pid = _spawn(["app/ui/server.py"], "ui.out")
+        return f"панель: перезапущена (код новее, pid {pid})"
     if port_open(port):
         return f"панель: уже работает ({port})"
     pid = _spawn(["app/ui/server.py"], "ui.out")

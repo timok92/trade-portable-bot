@@ -176,9 +176,9 @@ def render(ctx: dict) -> str:
   <span style="margin-left:auto" id="clock"></span>
 </div>
 <div class="layout">
-<input type="checkbox" id="navToggle" hidden>
-<label for="navToggle" title="Свернуть/развернуть меню" style="position:fixed;top:6px;left:8px;z-index:70;background:#1c2129;border:1px solid #2b313a;color:#d7dce4;border-radius:8px;padding:2px 9px;cursor:pointer;font-size:12px">☰</label>
-<style>#navToggle:checked ~ .layout .sidebar{{display:none}}</style>
+<input type="checkbox" id="sideChk" hidden>
+<label for="sideChk" title="Свернуть/развернуть меню" style="position:fixed;top:6px;left:8px;z-index:70;background:#1c2129;border:1px solid #2b313a;color:#d7dce4;border-radius:8px;padding:2px 9px;cursor:pointer;font-size:12px">☰</label>
+<style>#sideChk:checked ~ .sidebar{{display:none}}</style>
 <nav class="sidebar" id="side"><div class="group">Обзор</div>{side}
   <div class="group">Сессия</div>
   <form method="post" action="/logout" style="margin:0">
@@ -214,4 +214,4 @@ def render(ctx: dict) -> str:
 </main></div>
 <script>function tick(){{document.getElementById('clock').textContent=
   new Date().toLocaleTimeString('ru-RU',{{timeZone:'Europe/Moscow'}})+' MSK';}}
-tick();setInterval(tick,1000);</script>""" + side_js
+tick();setInterval(tick,1000);</script>"""
