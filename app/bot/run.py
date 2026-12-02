@@ -78,15 +78,28 @@ def main(argv=None) -> int:
         return 0
     pid_file = ROOT / "logs" / "bot.pid"
     pid_file.parent.mkdir(parents=True, exist_ok=True)
+    lock_file = ROOT / "logs" / "bot.lock"
     from app.core.process import alive
-    try:
-        other = int(pid_file.read_text(encoding="utf-8").strip())
-    except (OSError, ValueError):
-        other = 0
-    if other and other != os.getpid() and alive(other):
-        # два поллера = 409 Conflict и падение обоих; второй экземпляр обязан уйти
-        print(f"бот уже запущен (pid {other}) — второй экземпляр не нужен")
-        return 0
+    # Атомарный захват: проверка «файл есть» + запись НЕ атомарны — два старта проскакивали
+    # одновременно и оба падали на 409 (проверено 02.12.2026). O_EXCL закрывает окно гонки.
+    for attempt in (1, 2):
+        try:
+            fd = os.open(lock_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, str(os.getpid()).encode())
+            os.close(fd)
+            break
+        except FileExistsError:
+            try:
+                owner = int(lock_file.read_text(encoding="utf-8").strip())
+            except (OSError, ValueError):
+                owner = 0
+            if owner and owner != os.getpid() and alive(owner):
+                print(f"бот уже запущен (pid {owner}) — второй экземпляр не нужен")
+                return 0
+            lock_file.unlink(missing_ok=True)          # замок от мёртвого процесса
+            if attempt == 2:
+                print("не удалось взять замок бота")
+                return 1
 
     token = bot_env.token()
     if not token:
@@ -106,12 +119,15 @@ def main(argv=None) -> int:
     pid_file.write_text(str(os.getpid()), encoding="utf-8")
     print("бот запущен", flush=True)
     import time
-    while True:
-        try:
-            runner.poll_once()
-        except Exception as exc:                     # сеть/409/таймаут: бот не должен умирать
-            print(f"поллинг: ошибка {type(exc).__name__} — пауза 10 с", flush=True)
-            time.sleep(10)
+    try:
+        while True:
+            try:
+                runner.poll_once()
+            except Exception as exc:                 # сеть/409/таймаут: бот не должен умирать
+                print(f"поллинг: ошибка {type(exc).__name__} — пауза 10 с", flush=True)
+                time.sleep(10)
+    finally:
+        lock_file.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
