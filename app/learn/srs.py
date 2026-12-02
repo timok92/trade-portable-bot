@@ -25,7 +25,7 @@ def review(card: dict, rating: int) -> dict:
         s = float(c.get("stability", 0)) or 0.5
         factor = {2: 1.2, 3: 1.9, 4: 2.6}[rating]
         c["stability"] = round(s * factor, 3)
-        interval = max(0.5, c["stability"])
+        interval = max(0.5, min(c["stability"], 365.0 * 5))   # выше 5 лет не растём
         c["difficulty"] = max(1.0, float(c.get("difficulty", 5)) - 0.2)
     c["reps"] = int(c.get("reps", 0)) + 1
     c["due"] = (now + timedelta(days=interval)).isoformat(timespec="seconds")

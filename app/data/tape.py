@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 import json
+import time
 import ssl
 import urllib.error
 import urllib.request
@@ -17,15 +18,32 @@ UA = {"User-Agent": "trade-portable/0.2"}
 FIELDS = ("TRADETIME", "PRICE", "QUANTITY", "BUYSELL")
 
 
+_CACHE: dict[str, tuple[float, dict]] = {}
+_LAST = [0.0]
+
+
 def _get(url: str, timeout: float = 15.0) -> dict:
+    """ISS: лимит 10 запросов/с. Кэш 15 с + пауза между вызовами + один повтор."""
+    hit = _CACHE.get(url)
+    if hit and time.time() - hit[0] < 15:
+        return hit[1]
+    wait = 0.12 - (time.time() - _LAST[0])
+    if wait > 0:
+        time.sleep(wait)
     req = urllib.request.Request(url, headers=UA)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.loads(r.read())
-    except (ssl.SSLError, urllib.error.URLError):   # ISS: самоподписанный корень в цепочке
-        ctx = ssl._create_unverified_context()
-        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
-            return json.loads(r.read())
+    ctx = ssl._create_unverified_context()
+    last_err = None
+    for attempt in (1, 2):
+        try:
+            _LAST[0] = time.time()
+            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+                data = json.loads(r.read())
+            _CACHE[url] = (time.time(), data)
+            return data
+        except Exception as exc:                  # сеть/лимит/сертификат — пауза и повтор
+            last_err = exc
+            time.sleep(1.2 * attempt)
+    raise last_err
 
 
 def trades(ticker: str, board: str = "TQBR", limit: int = 100) -> list[dict]:
@@ -80,7 +98,6 @@ def iss_candles(secid: str, engine: str = "stock", market: str = "shares",
         prefix += f"/boards/{board}"
     # Один запрос сразу с нужной глубиной: иначе дневной интервал отдаёт единственный бар «сегодня»
     starts = [today - timedelta(days=horizon), today - timedelta(days=2 * horizon)]
-    starts += [today - timedelta(days=d) for d in range(1, 8)]
     for start_day in starts:
         data = _get(f"{prefix}/securities/{secid}/candles.json?iss.meta=off"
                     f"&interval={interval}&from={start_day.isoformat()}")
