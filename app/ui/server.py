@@ -978,6 +978,7 @@ def page_bet(message: str = "") -> str:
 <div class="card"><div class="k">CLV средний</div><div class="v">{stats["clv_mean"]}</div></div></div>'''
     if message:
         body += f'<div class="empty" style="margin-top:12px">{html.escape(message)}</div>'
+    body += f'<div class="sub">P&L журнала: <b>{bets.pnl()}</b> банка · закрыто: {stats["settled"]}</div>'
     body += '<div class="sub" style="margin-top:12px">Ставка (информационно, деньги не участвуют)</div>'
     body += _form("/bet", [("Событие", "event", "text"), ("Коэффициент", "odds", "number"),
                             ("Наша вероятность (0–1)", "fair", "number")], "Посчитать и записать")
@@ -1010,6 +1011,21 @@ def page_bet(message: str = "") -> str:
     except Exception:
         body += ('<div class="empty" style="margin-top:16px">Прогнозные рынки недоступны: '
                  'нет ответа от публичного API.</div>')
+    opened = bets.open_bets(10)
+    if opened:
+        body += '<div class="sub" style="margin-top:16px">Открытые ставки: отметьте результат</div>'
+        rows = []
+        for b in opened:
+            form = (f'<form method="post" action="/bet/close" style="display:flex;gap:6px">'
+                    f'<input type="hidden" name="id" value="{b["id"]}">'
+                    f'<input name="close_fair" type="number" step="0.001" placeholder="закрыт. p" '
+                    f'style="width:110px;padding:4px">'
+                    f'<select name="result" style="padding:4px"><option value="win">победа</option>'
+                    f'<option value="lose">проигрыш</option></select>'
+                    f'<button style="padding:4px 10px">Закрыть</button></form>')
+            rows.append({"id": b["id"], "событие": (b["event"] or "")[:34], "кэф": b["odds"],
+                         "p": b["fair_p"], "ставка": b["stake"], "результат": form})
+        body += _table(rows, ["id", "событие", "кэф", "p", "ставка", "результат"])
     body += '<div class="empty" style="margin-top:12px">18+. Деньги не участвуют: это журнал и математика.</div>'
     return _shell("Ставки (paper)", "/bet", body)
 
@@ -1689,6 +1705,15 @@ class Handler(BaseHTTPRequestHandler):
             label = "верно" if int(form.get("rating", "1")) >= 3 else "ошибка"
             return _redirect(self, f"/learn?msg={label}")
 
+        if path == "/bet/close":
+            try:
+                bid = int(form.get("id", "0"))
+                fair = float(form.get("close_fair") or 0)
+                result = form.get("result", "win")
+            except ValueError:
+                return _redirect(self, "/bet?msg=неверные данные закрытия")
+            bets.close(bid, 0.0, fair, result, path=ROOT / "data" / "bets.db")
+            return _redirect(self, "/bet?msg=ставка закрыта, CLV посчитан")
         if path == "/bet":
             try:
                 event = form.get("event", "").strip()

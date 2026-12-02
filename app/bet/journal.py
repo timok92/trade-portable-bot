@@ -51,3 +51,28 @@ def stats(path: Path = DB) -> dict:
             "hit": round(wins / len(settled), 3) if settled else None,
             "clv_mean": round(sum(clvs) / len(clvs), 2) if clvs else None,
             "ev_mean": round(sum(r[0] for r in rows if r[0] is not None) / len(rows), 4) if rows else None}
+
+
+def open_bets(limit: int = 20, path: Path = DB) -> list[dict]:
+    conn = _conn(path)
+    conn.row_factory = __import__("sqlite3").Row
+    try:
+        rows = conn.execute(
+            "SELECT id, ts, event, odds, fair_p, ev, stake, result FROM bets"
+            " WHERE result IS NULL OR result = '' ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def pnl(path: Path = DB) -> float:
+    """P&L журнала в единицах банка: win → stake*(odds-1), lose → −stake."""
+    conn = _conn(path)
+    rows = conn.execute("SELECT odds, stake, result FROM bets WHERE result IN ('win','lose')").fetchall()
+    conn.close()
+    total = 0.0
+    for odds, stake, result in rows:
+        stake = float(stake or 0)
+        total += stake * (float(odds) - 1) if result == "win" else -stake
+    return round(total, 4)

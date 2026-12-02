@@ -290,6 +290,8 @@ const areaSeries=chart.addAreaSeries({lineColor:'#58a6ff',topColor:'rgba(88,166,
 const rsiSeries=chart.addLineSeries({color:'#d29922',lineWidth:1,priceScaleId:'rsi',
   priceLineVisible:false,lastValueVisible:false,visible:false});
 chart.priceScale('rsi').applyOptions({scaleMargins:{top:0.78,bottom:0.02}});
+const bbUp=chart.addLineSeries({color:'rgba(188,140,255,.8)',lineWidth:1,visible:false,priceLineVisible:false});
+const bbDn=chart.addLineSeries({color:'rgba(188,140,255,.8)',lineWidth:1,visible:false,priceLineVisible:false});
 let BARS=[], indOn=true;
 function calcSma(n){ if(BARS.length<n) return []; const out=[]; let sum=0;
   for(let i=0;i<BARS.length;i++){ sum+=BARS[i].close; if(i>=n) sum-=BARS[i-n].close;
@@ -302,21 +304,35 @@ function setBars(rows, vols){
   lineSeries.setData(rows.map(b=>({time:b.time,value:b.close})));
   barSeries.setData(rows); areaSeries.setData(rows.map(b=>({time:b.time,value:b.close})));
   rsiSeries.setData(calcRsi(14));
+  var bb=calcBB(20,2); bbUp.setData(bb[0]); bbDn.setData(bb[1]);
   if(window.loadForecast) loadForecast();
   if(window.loadAssetNews) loadAssetNews();
   if(window.renderProfile) renderProfile();
 }
 
-const TYPES=['Свечи','Линия','Бары','Область'];
+const TYPES=['Свечи','Линия','Бары','Область','Heikin'];
 let typeIdx=0;
 document.getElementById('typeBtn').onclick=()=>{
   typeIdx=(typeIdx+1)%TYPES.length;
   const btn=document.getElementById('typeBtn'); btn.textContent=TYPES[typeIdx];
   const cur=TYPES[typeIdx];
-  series.applyOptions({visible:cur==='Свечи'});
+  const isHa=cur==='Heikin';
+  series.applyOptions({visible:cur==='Свечи'||isHa});
   lineSeries.applyOptions({visible:cur==='Линия'});
   barSeries.applyOptions({visible:cur==='Бары'});
   areaSeries.applyOptions({visible:cur==='Область'});
+  if(isHa){
+    var ha=[],prev=null;
+    BARS.forEach(function(b){
+      var close=(b.open+b.high+b.low+b.close)/4;
+      var open=prev? (prev.open+prev.close)/2 : (b.open+b.close)/2;
+      var high=Math.max(b.high,open,close), low=Math.min(b.low,open,close);
+      var bar={time:b.time,open:+open.toFixed(4),high:+high.toFixed(4),
+               low:+low.toFixed(4),close:+close.toFixed(4)};
+      ha.push(bar); prev=bar;
+    });
+    series.setData(ha);
+  } else if(cur==='Свечи'){ series.setData(BARS); }
 };
 document.getElementById('indBtn').onclick=()=>{
   const m=document.getElementById('indModal'); if(m) m.classList.add('on');
@@ -329,6 +345,9 @@ window.applyIndicators=()=>{
   vol.applyOptions({visible:onVol.checked});
   var onRsi=document.getElementById('m_rsi');
   if(onRsi){ rsiSeries.applyOptions({visible:onRsi.checked}); rsiSeries.setData(calcRsi(14)); }
+  var onBB=document.getElementById('m_bb');
+  if(onBB){ bbUp.applyOptions({visible:onBB.checked}); bbDn.applyOptions({visible:onBB.checked});
+    if(onBB.checked){ var bb=calcBB(20,2); bbUp.setData(bb[0]); bbDn.setData(bb[1]); } }
   if(on20.checked) sma20.setData(calcSma(20));
   if(on50.checked) sma50.setData(calcSma(50));
   if(modal) modal.classList.remove('on');
@@ -386,6 +405,17 @@ function calcRsi(period){
     }
   }
   return out;
+}
+function calcBB(period, k){
+  var up=[],dn=[];
+  for(var i=period-1;i<BARS.length;i++){
+    var w=BARS.slice(i-period+1,i+1).map(function(b){return b.close;});
+    var m=w.reduce(function(a,c){return a+c;},0)/period;
+    var sd=Math.sqrt(w.reduce(function(a,c){return a+(c-m)*(c-m);},0)/period);
+    up.push({time:BARS[i].time,value:+(m+k*sd).toFixed(4)});
+    dn.push({time:BARS[i].time,value:+(m-k*sd).toFixed(4)});
+  }
+  return [up,dn];
 }
 function renderProfile(){
   const el=document.getElementById('profile'); if(!BARS.length){ el.innerHTML=''; return; }
@@ -774,6 +804,7 @@ document.body.insertAdjacentHTML('beforeend',
   '<label><input type="checkbox" id="m_sma50" checked> SMA50</label>'+
   '<label><input type="checkbox" id="m_vol" checked> Объём</label>'+
   '<label><input type="checkbox" id="m_rsi"> RSI(14)</label>'+
+  '<label><input type="checkbox" id="m_bb"> Bollinger(20, 2σ)</label>'+
   '<div style="display:flex;gap:8px;margin-top:12px">'+
   '<button id="indApply" style="flex:1">Применить</button>'+
   '<button id="indClose" style="flex:1">Закрыть</button></div>'+
