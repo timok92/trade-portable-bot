@@ -1,26 +1,46 @@
-# Где развернуть бота 24/7 (без вашего ПК)
+# Бот 24/7 — прямые ссылки и точные шаги
 
-## Вариант A. Render (free) — 4 клика
-1. https://render.com → Sign up (email/GitHub).
-2. New → **Blueprint** → выберите репозиторий с этим проектом (файл `deploy/render.yaml`).
-3. В Environment задайте `TELEGRAM_BOT_TOKEN` и `TELEGRAM_ALLOWED_IDS` (ваш chat id).
-4. После деплоя: Shell → `python tools/bot_webhook.py --set-webhook https://<имя>.onrender.com/tg/<BOT_WEBHOOK_SECRET>`
-Проверка: `https://<имя>.onrender.com/health` → `{"ok": true, "mode": "webhook"}`.
+## Render (проще всего, free)
+Сайт: https://render.com → кнопка **Get Started** → регистрация по e-mail или GitHub.
+1. https://dashboard.render.com/select-repo?type=blueprint — выбрать репозиторий проекта (там есть `deploy/render.yaml`).
+2. Blueprint создаст сервис `trade-portable-bot`; откроется **Environment**: добавить
+   `TELEGRAM_BOT_TOKEN` = токен бота, `TELEGRAM_ALLOWED_IDS` = ваш chat id (узнать: https://api.telegram.org/bot<TOKEN>/getUpdates).
+3. Нажать **Deploy Blueprint**. Ждать статус **Live**.
+4. Открыть https://dashboard.render.com → ваш сервис → **Shell** и выполнить:
+   `python tools/bot_webhook.py --set-webhook https://<имя-сервиса>.onrender.com/tg/<BOT_WEBHOOK_SECRET>`
+   (секрет сгенерирован в Environment).
+5. Проверка: открыть `https://<имя-сервиса>.onrender.com/health` → `{"ok": true, "mode": "webhook"}`.
 
-## Вариант B. Koyeb (free)
-1. https://app.koyeb.com → Sign up.
-2. Create Service → Docker → репозиторий, Dockerfile: `deploy/Dockerfile`.
-3. Env: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_IDS`, `BOT_WEBHOOK_SECRET`.
-4. Тот же `--set-webhook` на ваш URL.
+## Koyeb (free, без карты)
+Сайт: https://app.koyeb.com → **Sign up**.
+1. https://app.koyeb.com/services/new → **Docker** → GitHub → выбрать репозиторий.
+2. Dockerfile path: `deploy/Dockerfile`. Port: **8080**. Instance: **Free**.
+3. Environment: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_IDS`, `BOT_WEBHOOK_SECRET`.
+4. Deploy. Затем тот же `--set-webhook` на выданный домен `https://<app>.koyeb.app/tg/<secret>`.
 
-## Вариант C. GitHub Actions (без сервера, ответы раз в 5 минут)
-1. Создайте репозиторий, залейте проект.
-2. Скопируйте `deploy/.github/workflows/bot-cron.yml` в `.github/workflows/`.
-3. Settings → Secrets → `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_IDS`.
-4. Вкладка Actions → bot-cron → Enable workflow.
+## Fly.io (free allowance)
+Установка CLI: https://fly.io/docs/flyctl/install/
+```
+flyctl auth signup
+flyctl apps create trade-portable-bot
+flyctl deploy --config deploy/fly.toml --dockerfile deploy/Dockerfile
+flyctl secrets set TELEGRAM_BOT_TOKEN=... TELEGRAM_ALLOWED_IDS=...
+flyctl ssh console -C "python tools/bot_webhook.py --set-webhook https://trade-portable-bot.fly.dev/tg/<secret>"
+```
 
-## Вариант D. Свой сервер по SSH
-`scp -r trade-portable user@host:~/ && ssh user@host 'cd trade-portable && TELEGRAM_BOT_TOKEN=... python tools/bot_webhook.py --set-webhook https://ваш-домен/tg/secret'`
+## GitHub Actions (без сервера, ответ раз в 5 минут)
+Документация: https://docs.github.com/actions/quickstart
+1. Создать репозиторий, залить проект (или `gh repo create`).
+2. Скопировать `deploy/.github/workflows/bot-cron.yml` в `.github/workflows/`.
+3. https://github.com/<user>/<repo>/settings/secrets/actions → **New repository secret**:
+   `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_IDS`.
+4. https://github.com/<user>/<repo>/actions → выбрать **bot-cron** → **Enable workflow**.
 
-## Почему без аккаунта нельзя
-Процесс должен исполняться на машине, которая включена. Пока ПК выключен — это чужая машина (хостинг). Любой хостинг требует аккаунт; без него физически негде запустить код.
+## PythonAnywhere (free, веб-форма)
+https://www.pythonanywhere.com → **Start running in our cloud** → Free.
+1. **Files** → Upload files (или `git clone`), **Consoles** → Bash: `python3 tools/bot_webhook.py --port 8080`.
+2. **Web** → Add a new web app → **Manual configuration** → Python 3.12 → WSGI не нужен: используйте Always-on task
+   (Free-план: задача «каждые 24 ч») либо вебхук на Web app URL.
+
+## Почему нужен аккаунт
+Код должен исполняться на машине, которая включена. Когда ПК выключен, единственный вариант — чужая машина (хостинг), а любой хостинг выдаёт адрес только после регистрации.

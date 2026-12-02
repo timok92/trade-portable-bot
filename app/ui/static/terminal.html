@@ -201,7 +201,15 @@ body:has(#tpSideChk:checked){padding-left:0}
     <div class="lotRow" data-tip="Размер позиции для клика по стакану">
       <div class="lot active" data-lot="0.01">0.01</div><div class="lot" data-lot="0.1">0.1</div><div class="lot" data-lot="1">1</div>
     </div>
-    <div id="book"></div>
+    <div style="display:flex;gap:6px;align-items:center;font-size:11px;color:var(--muted);margin:4px 0">
+  <span>порог объёма</span>
+  <input id="domTh" type="number" value="10" step="1" style="width:64px;padding:2px;background:#10141d;color:inherit;border:1px solid var(--border);border-radius:4px">
+  <span>шаг</span>
+  <select id="domStep" style="padding:2px;background:#10141d;color:inherit;border:1px solid var(--border);border-radius:4px">
+    <option value="0">0</option><option value="0.01">0.01</option><option value="0.1">0.1</option><option value="1">1</option>
+  </select>
+</div>
+<div id="book"></div>
     <div id="tape"></div>
   </div>
 </div>
@@ -360,7 +368,8 @@ function setLayout(i){
   document.body.classList.add(LAYOUTS[layoutIdx][0]);
   document.getElementById('layoutBtn').textContent=LAYOUTS[layoutIdx][1];
 }
-document.getElementById('layoutBtn').onclick=()=>setLayout(layoutIdx+1);
+document.getElementById('layoutBtn').onclick=()=>{ setLayout(layoutIdx+1); localStorage.setItem('tp_layout',String(layoutIdx)); };
+(function(){ var saved=+(localStorage.getItem('tp_layout')||-1); if(saved>=0) setLayout(saved); })();
 document.addEventListener('keydown',e=>{
   if(e.ctrlKey && ['1','2','3'].includes(e.key)){ e.preventDefault(); setLayout(+e.key-1); }
 });
@@ -492,6 +501,8 @@ async function loadHistory(){
       setBars(d);
       lastC=d.length?d[d.length-1].close:0; setStatus('moex','MOEX ISS (поллинг)');
       renderWLMoex(); renderPrice();
+      var uu=document.getElementById('unit');
+      if(uu&&lastC) uu.textContent='за 1 шт: '+(+lastC).toFixed(2); drawMarksMoex();
       fetch('/api/bars?symbol='+SYM+'&tf=1d').then(r=>r.json()).then(day=>{
         if(day.length){ const o=day[day.length-1].open, c=lastC;
           const el=$('pctDay'); if(o){ const pc=(c-o)/o*100;
@@ -580,7 +591,10 @@ function renderBook(d){
 }
 function bookRow(x,side,maxV){
   if(!x) return '<div class="brow"><span></span><span class="mid">·</span><span></span></div>';
-  const p=+x[0], q=+x[1], w=(q/maxV*100).toFixed(1), big=q>10?' big':'';
+  const step=+(document.getElementById('domStep')||{}).value||0;
+  const th=+(document.getElementById('domTh')||{}).value||10;
+  const p=step? Math.round(+x[0]/step)*step : +x[0];
+  const q=+x[1], w=(q/maxV*100).toFixed(1), big=q>th?' big':'';
   const sideCls=side==='b'?'bp':'ap';
   return `<div class="brow${big}" onclick="openTicket(${p})" data-tip="Клик: лимит-заявка по цене ${p}">
     ${side==='b'?`<span class="bp">${p.toFixed(2)}</span><span class="mid">${q.toFixed(2)}</span><span></span>`
@@ -609,6 +623,15 @@ async function renderWLMoex(){
         '<span class="p '+cls+'">'+(+r.price).toFixed(2)+'</span>'+
         '<span class="q '+cls+'">'+(r.change>=0?'+':'')+(r.change||0).toFixed(2)+'%</span></div>';
     }).join('');
+  }catch(e){}
+}
+async function drawMarksMoex(){
+  try{
+    const list=await (await fetch('/api/marks?symbol='+encodeURIComponent(SYM))).json();
+    if(!list||!list.length){ series.setMarkers([]); return; }
+    series.setMarkers(list.map(function(m){return {time:m.time,
+      position:m.side==='buy'?'belowBar':'aboveBar',
+      color:m.side==='buy'?'#3fb68b':'#e0555c',shape:'circle',text:m.text||''};}));
   }catch(e){}
 }
 /* ---------- Watchlist: спарклайны из историй цен ---------- */
@@ -1127,6 +1150,28 @@ sizeCanvas(); updateMarkers(); renderTab(); setSide('buy');
 
 /* ---------- СТАРТ ---------- */
 connect(); loadHistory();
+
+// E2E-самотест: открывается как /chart?...&e2e=1, результат — в title страницы
+if(location.search.indexOf('e2e=1')>=0){
+  setTimeout(function(){
+    var out=[];
+    try{
+      var ib=document.getElementById('indBtn');
+      if(ib){ ib.click(); var m=document.getElementById('indModal');
+        out.push('modal:'+(m&&m.classList.contains('on')?'ok':'fail')); }
+      var rsi=document.getElementById('m_rsi');
+      if(rsi){ rsi.checked=true; document.getElementById('indApply').click();
+        out.push('rsi:'+(rsiSeries.options().visible?'ok':'fail')); }
+      var tb=document.getElementById('typeBtn');
+      if(tb){ tb.click(); out.push('type:'+tb.textContent); }
+      var cv=document.querySelector('#chart canvas');
+      out.push('canvas:'+(cv?'ok':'fail'));
+      out.push('news-panel:'+(document.getElementById('assetNews')?'ok':'fail'));
+      out.push('unit:'+((document.getElementById('unit')||{}).textContent?'ok':'fail'));
+    }catch(e){ out.push('error:'+e.message); }
+    document.title='E2E '+out.join('|');
+  }, 4000);
+}
 </script>
 </body>
 </html>
