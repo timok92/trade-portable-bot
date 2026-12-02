@@ -24,7 +24,7 @@ if str(_ROOT) not in sys.path:
 
 from app.bet import coupon, favorites, journal as bets, lines, liveodds, markets, odds as betmath
 from app.core import killswitch
-from app.ui import dash, events as events_view, terminal
+from app.ui import authviews, dash, events as events_view, terminal
 from app.core.guard import Guard
 from app.core.identity import Identity
 from app.data import depth, store, tape
@@ -72,7 +72,9 @@ body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,san
 main{max-width:1024px;margin:0 auto;padding:28px 24px}
 h1{font-size:20px;font-weight:600;margin:0 0 6px}
 .sub{color:var(--muted);font-size:13px;margin-bottom:20px}
-nav{display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap}
+nav{display:flex;gap:14px;margin-bottom:20px;flex-wrap:wrap;align-items:flex-start}
+.navgroup{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.navlabel{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:oklch(58% .01 250);margin-right:2px}
 nav a{color:var(--text);text-decoration:none;padding:6px 12px;border:1px solid var(--line);border-radius:8px;font-size:14px}
 nav a.on{background:var(--panel)}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px}
@@ -157,14 +159,22 @@ def _num(value, unit: str = "") -> str:
 
 def _shell(title, active, body):
     s = status()
-    links = [("/", "Дашборд"), ("/positions", "Позиции"), ("/journal", "Журнал"),
-             ("/backtest", "Бэктест"), ("/strategies", "Стратегии"),
-             ("/protections", "Защиты"), ("/control", "Управление"),
-             ("/terminal", "Терминал"), ("/events", "События"), ("/learn", "Обучение"),
-             ("/bet", "Ставки"), ("/calib", "Калибровка"),
-             ("/risk", "Риск"), ("/drift", "Дрейф"), ("/dom", "Стакан"),
-             ("/news", "Новости"), ("/ai", "AI-панель"), ("/duel", "A/B")]
-    nav = "".join(f'<a class="{"on" if h == active else ""}" href="{h}">{n}</a>' for h, n in links)
+    groups = [
+        ("Обзор", [("/", "Дашборд")]),
+        ("Анализ", [("/terminal", "Терминал"), ("/dom", "Стакан/лента"), ("/news", "Новости"),
+                    ("/drift", "Дрейф"), ("/risk", "Риск"), ("/ai", "AI")]),
+        ("Торговля", [("/positions", "Позиции"), ("/journal", "Журнал"),
+                      ("/backtest", "Бэктест"), ("/protections", "Защиты"),
+                      ("/strategies", "Профили"), ("/duel", "A/B")]),
+        ("Ставки", [("/events", "События"), ("/bet", "Купить/журнал"), ("/bets", "Архив линии")]),
+        ("Обучение", [("/learn", "Карточки"), ("/calib", "Калибровка")]),
+        ("Управление", [("/control", "Состояние")]),
+    ]
+    nav = "".join(
+        f'<div class="navgroup"><span class="navlabel">{label}</span>' + "".join(
+            f'<a class="{"on" if href == active else ""}" href="{href}">{name}</a>'
+            for href, name in items) + '</div>'
+        for label, items in groups)
     nav += ('<form method="post" action="/logout" style="display:inline">'
             '<button style="padding:6px 12px;border-radius:8px;border:1px solid oklch(30% .01 250);'
             'background:none;color:inherit;font-size:14px">Выйти</button></form>')
@@ -720,36 +730,15 @@ def _form(action: str, fields: list[tuple[str, str, str]], submit: str) -> str:
 
 
 def page_setup(error: str = "") -> str:
-    body = ('<div class="sub">Первый запуск: задайте пароль администратора. Он хранится '
-            'только локально (PBKDF2, 200 000 итераций) и не восстанавливается — '
-            'сброс только с этого ПК. 5 неверных попыток — тревога в бот, 7 — блокировка.</div>')
-    if error:
-        body += f'<div class="empty">{html.escape(error)}</div>'
-    body += _form("/setup", [("Пароль (мин. 8 символов)", "password", "password"),
-                             ("Повтор", "repeat", "password")], "Задать пароль")
-    return _shell("Первый запуск", "/setup", body)
+    return authviews.setup(CSS, error)
 
 
 def page_login(error: str = "", locked: bool = False) -> str:
-    if locked:
-        return _shell("Вход", "/login",
-                      '<div class="empty">Доступ заблокирован: 7 неверных попыток. '
-                      'Блокировка снимается только с этого ПК (data/security.json).</div>')
-    body = '<div class="sub">Вход администратора</div>'
-    if error:
-        body += f'<div class="empty">{html.escape(error)}</div>'
-    body += _form("/login", [("Пароль", "password", "password")], "Войти")
-    return _shell("Вход", "/login", body)
+    return authviews.login(CSS, error, locked)
 
 
 def page_password(message: str = "") -> str:
-    body = '<div class="sub">Смена пароля администратора (старый пароль обязателен)</div>'
-    if message:
-        body += f'<div class="empty">{html.escape(message)}</div>'
-    body += _form("/password", [("Текущий пароль", "current", "password"),
-                                ("Новый пароль (мин. 8)", "password", "password"),
-                                ("Повтор нового", "repeat", "password")], "Сменить пароль")
-    return _shell("Пароль", "/password", body)
+    return authviews.password(CSS, message)
 
 
 def page_learn(answered: str = "") -> str:
@@ -861,6 +850,23 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+            return
+        if path == "/api/ind" and _authed(self):
+            qs = parse_qs(urlparse(self.path).query)
+            symbol = (qs.get("symbol", [""])[0] or "").upper()
+            try:
+                bars = (tape.candles(symbol, "1", limit=300) if symbol in CONFIG["tickers"]
+                        else depth.ohlc_rows(symbol or
+                                             (CONFIG.get("dom") or {}).get("pair", "XBTUSD"), 60, 96))
+                body = json.dumps({"sma20": terminal.sma(bars, 20),
+                                   "sma50": terminal.sma(bars, 50)}).encode()
+            except Exception:
+                body = b'{"sma20": [], "sma50": []}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
         if path == "/api/ohlc" and _authed(self):
             qs = parse_qs(urlparse(self.path).query)
@@ -1027,6 +1033,13 @@ class Handler(BaseHTTPRequestHandler):
             token = _new_session()
             return _redirect(self, "/", f"tp_sid={token}; Path=/; HttpOnly; SameSite=Strict")
 
+        if path == "/reset":
+            host = (self.client_address or ("",))[0]
+            if host not in ("127.0.0.1", "::1", "localhost"):
+                return self._html(page_login("Сброс возможен только с этого ПК"))
+            GUARD.state_path.unlink(missing_ok=True)   # тот же путь, что читает Guard
+            SESSIONS.clear()
+            return _redirect(self, "/setup")
         if path == "/login":
             if GUARD.is_locked():
                 return self._html(page_login(locked=True))

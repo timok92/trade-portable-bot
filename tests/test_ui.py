@@ -172,7 +172,7 @@ def test_first_run_requires_password_then_works(tmp_path):
     try:
         # без пароля всё ведёт на /setup
         page_html = urllib.request.urlopen(f"{base}/", timeout=5).read().decode()
-        assert "Первый запуск" in page_html and "Задать пароль" in page_html
+        assert "Первый запуск" in page_html and "Создать администратора" in page_html
         assert urllib.request.urlopen(f"{base}/api/ping", timeout=5).status == 200
 
         op = _opener()
@@ -330,6 +330,26 @@ def test_password_change_flow(tmp_path):
         op2 = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar2))
         html = op2.open(f"{base}/login", data=b"password=newpass123", timeout=5).read().decode()
         assert "Капитал" in html or "торги" in html.lower()
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        ui.GUARD = old
+
+
+def test_reset_registration_from_local_host(tmp_path):
+    from app.core.guard import Guard
+    old = ui.GUARD
+    ui.GUARD = Guard(tmp_path)
+    srv, base = _server()
+    try:
+        import http.cookiejar
+        jar = http.cookiejar.CookieJar()
+        op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+        op.open(f"{base}/setup", data=b"password=testpass123&repeat=testpass123", timeout=5)
+        # после сброса снова экран регистрации
+        html = op.open(f"{base}/reset", data=b"", timeout=5).read().decode()
+        assert "Создать администратора" in html
+        assert ui.GUARD.has_password() is False
     finally:
         srv.shutdown()
         srv.server_close()
