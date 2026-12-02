@@ -183,7 +183,8 @@ _LEFT_CSS = """
 .sidebar .navlabel{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;
   color:oklch(55% .01 250);padding:6px 14px 2px}
 .sidebar a{display:block;padding:6px 14px;color:inherit;text-decoration:none;
-  font-size:13.5px;border:none;border-radius:0;background:none}
+  font-size:13.5px;border:0 !important;border-radius:0 !important;background:none !important}
+.sidebar a.on{background:oklch(28% .01 250) !important;font-weight:600}
 .sidebar a:hover{background:oklch(26% .01 250)}
 .sidebar a.on{background:oklch(28% .01 250);font-weight:600}
 .content{margin-left:208px;padding:16px 24px}
