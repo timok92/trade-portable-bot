@@ -76,7 +76,8 @@ def run() -> int:
         check("алерт: текст уведомления", "SBER" in alerts.text_for(fired[0]))
 
         # команды-маршруты: текст команды должен отвечать, а не теряться (был мёртвый /settings)
-        for cmd in ("/status", "/settings", "/quotes", "/alerts", "/news", "/portfolio", "/paper"):
+        for cmd in ("/status", "/settings", "/quotes", "/alerts", "/news", "/portfolio", "/paper",
+                    "/stats", "/export", "/id", "/backup"):
             reply = handlers.handle(_upd(cmd), root=base)
             text = reply.get("text") if isinstance(reply, dict) else (reply or "")
             check(f"команда {cmd} отвечает", len((text or "").strip()) > 10)

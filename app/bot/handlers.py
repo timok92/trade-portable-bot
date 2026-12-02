@@ -25,6 +25,8 @@ TECH = NL.join(["", "<b>Технические команды</b>",
                 "/lines — архив линий букмекеров", "/odds — EV и размер ставки",
                 "/bet, /bets — журнал ставок (paper)", "/learn — режим обучения",
                 "/instances — экземпляры",
+                "/stats — итоги журнала (win rate, P&L)", "/export — журнал в CSV",
+                "/backup — копия данных проекта", "/id — chat id и id экземпляра",
                 "/delete, /wipe, /update, /patch — обслуживание (с кодом)"])
 
 HELP = ui.HELP + NL + TECH
@@ -370,7 +372,89 @@ def _legacy(update: dict, root: Path | None = None) -> str | None:
             return "Журнал пуст."
         rows = json.loads(state.read_text(encoding="utf-8")).get("journal", [])
         return f"Записей в журнале: {len(rows)}" if rows else "Журнал пуст."
+    if cmd == "/stats":
+        return _stats(base)
+    if cmd == "/export":
+        return _export(base)
+    if cmd == "/backup":
+        return _backup(base)
+    if cmd == "/id":
+        chat = msg.get("chat", {}).get("id", 0)
+        from app.core.identity import Identity
+        ident = Identity(base).ensure()
+        return {"text": f"chat id: <code>{chat}</code>" + NL +
+                        f"экземпляр: <code>{ident.get('instance_id', '—')}</code>",
+                "markup": ui.main_kb()}
     return None
+
+
+def _stats(base: Path) -> dict:
+    """Итоги журнала — как /stats в боте заявок: числа, а не «всё хорошо»."""
+    state = base / "data" / "state.json"
+    rows = []
+    if state.exists():
+        rows = json.loads(state.read_text(encoding="utf-8")).get("journal") or []
+    if not rows:
+        return {"text": "Журнал пуст — сделок ещё не было. /cycle прогонит paper-цикл.",
+                "markup": ui.main_kb()}
+    wins = sum(1 for r in rows if r.get("outcome") == 1)
+    pnls = [float(r.get("pnl_pct") or 0.0) for r in rows]
+    total = sum(pnls)
+    best = max(pnls) if pnls else 0.0
+    worst = min(pnls) if pnls else 0.0
+    tops: dict[str, int] = {}
+    for r in rows:
+        key = r.get("ticker", "?")
+        tops[key] = tops.get(key, 0) + 1
+    top = ", ".join(f"{k}×{v}" for k, v in sorted(tops.items(), key=lambda x: -x[1])[:5])
+    text = NL.join([
+        "<b>Статистика журнала</b>",
+        f"сделок: {len(rows)} · прибыльных: {wins} ({wins / len(rows) * 100:.0f}%)",
+        f"суммарный P&L: {total:+.2f}% · лучшая {best:+.2f}% · худшая {worst:+.2f}%",
+        f"чаще всего: {top}",
+        "<i>paper-режим: это симуляция, не реальные деньги</i>",
+    ])
+    return {"text": text, "markup": ui.main_kb()}
+
+
+
+def _export(base: Path) -> dict:
+    """Журнал в CSV — как /export в боте заявок."""
+    import csv
+    from datetime import datetime
+    state = base / "data" / "state.json"
+    rows = []
+    if state.exists():
+        rows = json.loads(state.read_text(encoding="utf-8")).get("journal") or []
+    if not rows:
+        return {"text": "Журнал пуст — выгружать нечего.", "markup": ui.main_kb()}
+    out_dir = base / "data" / "exports"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"journal-{datetime.now():%Y%m%d-%H%M}.csv"
+    fields = sorted({k for r in rows for k in r})
+    with path.open("w", encoding="utf-8-sig", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+    return {"text": f"Выгружено {len(rows)} записей: <code>{path}</code>", "markup": ui.main_kb()}
+
+
+def _backup(base: Path) -> dict:
+    """Копия данных проекта — как /backup в боте заявок (без облака, только свои файлы)."""
+    import shutil
+    from datetime import datetime
+    src = base / "data"
+    dst = base / "backups" / f"data-{datetime.now():%Y%m%d-%H%M}"
+    dst.mkdir(parents=True, exist_ok=True)
+    files = 0
+    total = 0
+    for item in src.iterdir():
+        if item.is_file() and item.suffix in (".json", ".db", ".csv"):
+            shutil.copy2(item, dst / item.name)
+            files += 1
+            total += item.stat().st_size
+    return {"text": f"Копия: {files} файлов, {total / 1024:.0f} КБ → <code>{dst}</code>",
+            "markup": ui.main_kb()}
 
 
 # ------------------------------------------------------------------ вход
