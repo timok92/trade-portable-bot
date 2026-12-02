@@ -24,7 +24,7 @@ if str(_ROOT) not in sys.path:
 
 from app.bet import coupon, favorites, journal as bets, lines, liveodds, markets, odds as betmath
 from app.core import killswitch
-from app.ui import authviews, chartview, dash, events as events_view, terminal
+from app.ui import authviews, chartview, dash, events as events_view, overview, terminal
 from app.core import ui_state
 from app.core.guard import Guard
 from app.core.identity import Identity
@@ -200,6 +200,27 @@ document.addEventListener('keydown', function (e) {{
 
 
 def page_dashboard() -> str:
+    s = status()
+    st = _load_state() or {}
+    brain_ok = _probe(CONFIG["ports"]["brain"])
+    bot_ok = False
+    pid_file = ROOT / "logs" / "bot.pid"
+    if pid_file.exists():
+        try:
+            bot_ok = _pid_alive(int(pid_file.read_text(encoding="utf-8").strip()))
+        except ValueError:
+            bot_ok = False
+    return overview.render({
+        "status": s, "state": st, "deposit": (CONFIG.get("paper") or {}).get("deposit", 100000),
+        "max_trades": CONFIG["limits"]["max_trades_per_day"],
+        "max_dd": CONFIG["limits"]["max_total_drawdown_r"],
+        "data_time": s.get("data_ts") and dash.msk(s["data_ts"]),
+        "checked": dash.msk(s.get("checked")), "version": VERSION,
+        "brain_ok": brain_ok, "bot_ok": bot_ok})
+    # старая вёрстка оставлена ниже как резерв (не вызывается)
+
+
+def _legacy_dashboard() -> str:
     s = status()
     st = _load_state() or {}
     brain = "готов" if _probe(CONFIG["ports"]["brain"]) else "не поднят"

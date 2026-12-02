@@ -106,6 +106,17 @@
   #cheat .box{background:var(--panel); border:1px solid #3a4450; border-radius:8px; padding:20px 28px; font-size:13px; line-height:2;}
   #cheat .box h3{margin-bottom:8px;}
   #cheat .box b{color:var(--accent);}
+
+.layout-scalp #right{display:none}
+.layout-scalp #domWrap{width:100%}
+.layout-analyze #indPanel{height:180px}
+.modal{position:fixed;inset:0;background:rgba(5,8,12,.7);display:none;align-items:center;
+  justify-content:center;z-index:50}
+.modal.on{display:flex}
+.modal .box{background:var(--panel);border:1px solid var(--border);border-radius:10px;
+  padding:16px;width:340px}
+.modal h3{margin:0 0 10px;font-size:14px}
+.modal label{display:flex;gap:8px;align-items:center;padding:6px 0;font-size:13px}
 </style>
 </head>
 <body>
@@ -123,6 +134,7 @@
   <div class="price-box"><span id="lastPrice">—</span><span id="pctDay"></span></div>
   <div class="ico" id="typeBtn" data-tip="Тип графика: свечи ↔ линия">Свечи</div>
   <div class="ico" id="indBtn" data-tip="Индикаторы: SMA20/SMA50/объём">fx</div>
+  <div class="ico" id="layoutBtn" data-tip="Раскладка: скальпинг / свинг / анализ (Ctrl+1..3)">Свинг</div>
   <div class="tfs">
     <div class="tf active" data-tf="1m">1м</div><div class="tf" data-tf="5m">5м</div><div class="tf" data-tf="15m">15м</div>
     <div class="tf" data-tf="1h">1ч</div><div class="tf" data-tf="4h">4ч</div><div class="tf" data-tf="1d">1Д</div>
@@ -270,10 +282,32 @@ document.getElementById('typeBtn').onclick=()=>{
   series.applyOptions({visible:!toLine});
   lineSeries.applyOptions({visible:toLine});
 };
-document.getElementById('indBtn').onclick=()=>{ indOn=!indOn;
-  sma20.applyOptions({visible:indOn}); sma50.applyOptions({visible:indOn});
-  vol.applyOptions({visible:indOn});
-  if(indOn){ sma20.setData(calcSma(20)); sma50.setData(calcSma(50)); } };
+document.getElementById('indBtn').onclick=()=>{
+  document.getElementById('indModal').classList.add('on');
+};
+document.getElementById('indClose').onclick=()=>document.getElementById('indModal').classList.remove('on');
+document.getElementById('indApply').onclick=()=>{
+  const on20=document.getElementById('m_sma20').checked;
+  const on50=document.getElementById('m_sma50').checked;
+  const onVol=document.getElementById('m_vol').checked;
+  sma20.applyOptions({visible:on20}); sma50.applyOptions({visible:on50});
+  vol.applyOptions({visible:onVol});
+  if(on20) sma20.setData(calcSma(20));
+  if(on50) sma50.setData(calcSma(50));
+  document.getElementById('indModal').classList.remove('on');
+};
+const LAYOUTS=[['layout-swing','Свинг'],['layout-scalp','Скальпинг'],['layout-analyze','Анализ']];
+let layoutIdx=0;
+function setLayout(i){
+  LAYOUTS.forEach(([cls])=>document.body.classList.remove(cls));
+  layoutIdx=(i+LAYOUTS.length)%LAYOUTS.length;
+  document.body.classList.add(LAYOUTS[layoutIdx][0]);
+  document.getElementById('layoutBtn').textContent=LAYOUTS[layoutIdx][1];
+}
+document.getElementById('layoutBtn').onclick=()=>setLayout(layoutIdx+1);
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey && ['1','2','3'].includes(e.key)){ e.preventDefault(); setLayout(+e.key-1); }
+});
 /* ---------- Загрузка истории ---------- */
 const REST_HOSTS=["https://data-api.binance.vision","https://api.binance.com"];
 const isCrypto=()=>SYM.endsWith("USDT");
@@ -572,7 +606,15 @@ function showToast(m){
   clearTimeout(toastT); toastT=setTimeout(()=>{t.style.display='none';},3500);
 }
 document.body.insertAdjacentHTML('beforeend',
-  '<div id="toast"></div>'+
+  '<div class="modal" id="indModal"><div class="box">'+
+  '<h3>Индикаторы</h3>'+
+  '<label><input type="checkbox" id="m_sma20" checked> SMA20</label>'+
+  '<label><input type="checkbox" id="m_sma50" checked> SMA50</label>'+
+  '<label><input type="checkbox" id="m_vol" checked> Объём</label>'+
+  '<div style="display:flex;gap:8px;margin-top:12px">'+
+  '<button id="indApply" style="flex:1">Применить</button>'+
+  '<button id="indClose" style="flex:1">Закрыть</button></div>'+
+  '</div></div>'+
   '<div id="cheat"><div class="box"><h3>Горячие клавиши</h3>'+
   '<b>B / S</b> — окно заявки buy / sell<br>'+
   '<b>X</b> — снять все отложенные &nbsp;·&nbsp; <b>R</b> — переворот позиции<br>'+

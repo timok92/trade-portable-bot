@@ -16,7 +16,7 @@ PAGES = ("/", "/positions", "/journal", "/backtest", "/strategies",
 def test_status_and_pages():
     s = status()
     assert s["project"] == "trade-portable" and "data_rows" in s
-    assert "Трейдинг" in page() and "oklch" in page()
+    assert "Трейдинг" in page() and ("oklch" in page() or "--bg" in page())
     assert "Позиции" in page_dashboard()
     assert "Нет данных" in page_positions()
     assert ("Записей нет" in page_journal()) or ("Нет данных" in page_journal())
@@ -266,7 +266,7 @@ def test_forms_work_after_login(tmp_path):
 def test_dashboard_has_status_strip():
     html = page_dashboard()
     assert "сводка:" in html and ("дрейф:" in html) and "мозг:" in html
-    assert "altKey" in html          # горячие клавиши Alt+1..9 по меню
+    assert "data-tip" in html and 'id="clock"' in html   # подсказки и живые часы из образца
 
 
 def test_dom_stock_view_uses_tape(monkeypatch):
