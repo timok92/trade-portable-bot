@@ -20,7 +20,8 @@ def test_status_and_pages():
     assert "Позиции" in page_dashboard()
     assert "Нет данных" in page_positions()
     assert "Нет данных" in page_journal()
-    assert "не запускался" in page_backtest()
+    bt = page_backtest()
+    assert "walk-forward" in bt or "Калибровки нет" in bt
     assert "18+" in page_bets()
     assert "champion" in page_duel()
     for html in (page_strategies(), page_control(), page_ai(), page_protections(), page_duel()):
@@ -265,3 +266,4 @@ def test_forms_work_after_login(tmp_path):
 def test_dashboard_has_status_strip():
     html = page_dashboard()
     assert "сводка:" in html and ("дрейф:" in html) and "мозг:" in html
+    assert "altKey" in html          # горячие клавиши Alt+1..9 по меню

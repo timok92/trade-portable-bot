@@ -171,7 +171,15 @@ def _shell(title, active, body):
 <main><h1>{title}</h1>
 <div class="sub">версия {s['version']} · режим {s['state']} · данные: {s['data_rows']} строк,
 последний бар {s['data_ts'] or 'нет'} · сводка на {s['checked']} UTC</div>
-<nav>{nav}</nav>{body}</main></html>"""
+<nav>{nav}</nav>{body}</main>
+<script>
+document.addEventListener('keydown', function (e) {{
+  if (!e.altKey) return;
+  const links = document.querySelectorAll('nav a');
+  const idx = parseInt(e.key, 10) - 1;
+  if (idx >= 0 && idx < links.length) {{ e.preventDefault(); window.location = links[idx].getAttribute('href'); }}
+}});
+</script></html>"""
 
 
 def page_dashboard() -> str:
@@ -256,9 +264,34 @@ def page_why(ts: str = "", ticker: str = "") -> str:
 
 
 def page_backtest() -> str:
-    bt = (_load_state() or {}).get("backtest") or {}
-    body = ('<div class="empty">Бэктест ещё не запускался.</div>' if not bt
-            else _table([bt], ["n", "hit", "brier", "ece", "expectancy"]))
+    cal = _json(ROOT / "data" / "calibration.json", None)
+    duel = _json(ROOT / "data" / "duel.json", None)
+    prot = _json(ROOT / "data" / "protections.json", None)
+    body = ""
+    if cal:
+        body += (f'<div class="sub">калибровка {dash.msk(cal.get("ts"))} · walk-forward 60/40 · '
+                 f'издержки 0,10R уже внутри R-результата</div>')
+        body += _table([{"сетап": k, "тест": v.get("n_test"), "hit": v.get("hit_test"),
+                         "Brier": v.get("brier"), "ECE": v.get("ece"), "p": v.get("p_train")}
+                        for k, v in (cal.get("runs") or {}).items()],
+                       ["сетап", "тест", "hit", "Brier", "ECE", "p"])
+    else:
+        body += '<div class="empty">Калибровки нет: /calib → «Пересчитать на складе».</div>'
+    if prot:
+        body += '<div class="sub" style="margin-top:16px">защиты в бэктесте (тот же движок, что в live)</div>'
+        body += _table([{"сетап": k, "событий": v.get("events"), "ожидание R": v.get("expectancy_R"),
+                         "стоп-серия": (v.get("protections") or {}).get("hits", {}).get("StoplossGuard"),
+                         "кулдаун": (v.get("protections") or {}).get("hits", {}).get("CooldownPeriod")}
+                        for k, v in (prot.get("runs") or {}).items()],
+                       ["сетап", "событий", "ожидание R", "стоп-серия", "кулдаун"])
+    if duel:
+        body += '<div class="sub" style="margin-top:16px">A/B: те же сигналы, другие выходы</div>'
+        body += _table([{"сетап": k, "n": v.get("n"), "diff R": v.get("diff"),
+                         "CI": f"{v.get('ci_low')} … {v.get('ci_high')}", "вердикт": v.get("verdict")}
+                        for k, v in (duel.get("runs") or {}).items()],
+                       ["сетап", "n", "diff R", "CI", "вердикт"])
+    body += ('<div class="sub" style="margin-top:16px">Осторожно: Sharpe выше 2–3 в бэктесте '
+             'почти всегда ошибка методологии, поэтому его здесь нет намеренно.</div>')
     return _shell("Бэктест", "/backtest", body)
 
 
