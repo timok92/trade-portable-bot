@@ -22,8 +22,9 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from app.bet import journal as bets, lines, odds as betmath
+from app.bet import journal as bets, lines, markets, odds as betmath
 from app.core import killswitch
+from app.ui import dash
 from app.core.guard import Guard
 from app.core.identity import Identity
 from app.data import depth, store
@@ -79,6 +80,10 @@ nav a.on{background:var(--panel)}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
 th{color:var(--muted);font-weight:500}
+.strip{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.pill{font-size:13px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.pill.ok{color:oklch(80% .12 150);border-color:oklch(50% .08 150)}
+.pill.crit{color:oklch(78% .16 25);border-color:oklch(55% .15 25)}
 .empty{color:var(--muted);padding:24px;border:1px dashed var(--line);border-radius:12px}
 """
 
@@ -105,8 +110,10 @@ def status() -> dict:
 
 
 def _redirect(handler, location: str, cookie: str = "") -> None:
+    # Заголовки HTTP — только ASCII: кириллица в Location рвала соединение
+    # (проверено: кнопки «ответ обучения» и пустая форма ставки давали RemoteDisconnected).
     handler.send_response(303)
-    handler.send_header("Location", location)
+    handler.send_header("Location", quote(location, safe="/?=&:+"))
     if cookie:
         handler.send_header("Set-Cookie", cookie)
     handler.send_header("Content-Length", "0")
@@ -169,19 +176,28 @@ def _shell(title, active, body):
 
 def page_dashboard() -> str:
     s = status()
-    state = "ОСТАНОВЛЕНО" if s["stop"] else "торговля разрешена"
-    body = f"""<div class="grid">
-<div class="card"><div class="k">Позиции</div><div class="v">{_num(s['positions'])}</div></div>
-<div class="card"><div class="k">Сделок сегодня</div><div class="v">{_num(s['trades_today'])}</div></div>
-<div class="card"><div class="k">Просадка</div><div class="v">{_num(s['drawdown_pct'], '%')}</div></div>
-<div class="card"><div class="k">Капитал (paper)</div><div class="v">{_num(s['equity'])}</div></div>
-<div class="card"><div class="k">Баров данных</div><div class="v">{s['data_rows']}</div></div>
-<div class="card"><div class="k">Kill-switch</div><div class="v">{state}</div></div></div>
-<div class="sub" style="margin-top:14px">последний цикл: {s['last_cycle'] or 'ещё не запускался'}
-· считается tools/paper_cycle.py</div>"""
-    if not s["journal_available"]:
-        body += ('<div class="empty" style="margin-top:16px">Журнала решений ещё нет '
-                 '(data/state.json отсутствует): карточки выше показывают «нет данных», а не ноль.</div>')
+    st = _load_state() or {}
+    brain = "готов" if _probe(CONFIG["ports"]["brain"]) else "не поднят"
+    bot = "нет данных"
+    pid_file = ROOT / "logs" / "bot.pid"
+    if pid_file.exists():
+        try:
+            bot_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            bot = f"жив ({bot_pid})" if _pid_alive(bot_pid) else "не отвечает"
+        except ValueError:
+            pass
+    body = dash.render({
+        "stop": s["stop"], "positions": s["positions"],
+        "trades_today": s["trades_today"], "drawdown_pct": s["drawdown_pct"],
+        "equity": s["equity"], "journal": st.get("journal") or [],
+        "equity_curve": st.get("equity_curve") or [],
+        "drift": st.get("drift_report") or {},
+        "hits": (st.get("protections") or {}).get("hits") or {},
+        "data_ts": s["data_ts"], "data_rows": s["data_rows"],
+        "checked": s["checked"], "brain": brain, "bot": bot,
+        "limits": CONFIG["limits"],
+        "deposit": (CONFIG.get("paper") or {}).get("deposit", 100000),
+    })
     return _shell("Трейдинг — локальная панель", "/", body)
 
 
@@ -298,7 +314,24 @@ def page_dom() -> str:
     chart = _svg_depth(book)
     asks = [{"цена": p, "объём": v} for p, v in book["asks"]][::-1]
     bids = [{"цена": p, "объём": v} for p, v in book["bids"]]
-    body = kpi + chart + '<div class="grid" style="margin-top:16px;grid-template-columns:1fr 1fr">'
+    price = ('<div class="card" style="margin-top:12px"><div class="k">Свечи 1ч (Kraken, '
+             'публично, офлайн-бандл)</div><div id="candles" style="height:320px"></div>'
+             '<div id="chart-note" class="sub"></div></div>'
+             '<script src="/static/lightweight-charts.js"></script>'
+             '<script>fetch("/api/ohlc").then(r=>r.json()).then(rows=>{'
+             'const el=document.getElementById("candles"),note=document.getElementById("chart-note");'
+             'if(!rows.length){note.textContent="Биржа не отдала свечи.";return;}'
+             'const chart=LightweightCharts.createChart(el,{layout:{background:{color:"oklch(23% .01 250)"},'
+             'textColor:"oklch(94% .01 250)"},grid:{vertLines:{color:"oklch(30% .01 250)"},'
+             'horzLines:{color:"oklch(30% .01 250)"}},rightPriceScale:{borderColor:"oklch(30% .01 250)"},'
+             'timeScale:{borderColor:"oklch(30% .01 250)"}});'
+             'const s=chart.addCandlestickSeries({upColor:"oklch(72% .13 150)",downColor:"oklch(68% .15 25)",'
+             'borderUpColor:"oklch(72% .13 150)",borderDownColor:"oklch(68% .15 25)",'
+             'wickUpColor:"oklch(72% .13 150)",wickDownColor:"oklch(68% .15 25)"});'
+             's.setData(rows);chart.timeScale().fitContent();'
+             'note.textContent="свечей: "+rows.length+" · lightweight-charts 4.1.3 (локально)";'
+             '}).catch(()=>{document.getElementById("chart-note").textContent="Свечи недоступны.";});</script>')
+    body = kpi + chart + price + '<div class="grid" style="margin-top:16px;grid-template-columns:1fr 1fr">'
     body += '<div><div class="k">Аски (продавцы)</div>' + _table(asks, ["цена", "объём"]) + '</div>'
     body += '<div><div class="k">Биды (покупатели)</div>' + _table(bids, ["цена", "объём"]) + '</div></div>'
     body += (f'<div class="sub" style="margin-top:12px">снимок на {book["ts"]} UTC · '
@@ -681,6 +714,17 @@ def page_bet(message: str = "") -> str:
     line_sum = lines.summary()
     if line_sum["total"]:
         body += _table(lines.sample(5), ["league", "date", "match", "h", "d", "a", "book", "margin"])
+    try:
+        mkts = markets.fetch(5)
+        body += ('<div class="sub" style="margin-top:16px">Прогнозные рынки (Polymarket, '
+                 'публичное API — только информация)</div>')
+        body += _table([{"рынок": m["question"][:70],
+                         "P(да)": (f"{m['yes']:.0%}" if m["yes"] is not None else "N/A"),
+                         "объём": m.get("volume")} for m in mkts],
+                       ["рынок", "P(да)", "объём"])
+    except Exception:
+        body += ('<div class="empty" style="margin-top:16px">Прогнозные рынки недоступны: '
+                 'нет ответа от публичного API.</div>')
     body += '<div class="empty" style="margin-top:12px">18+. Деньги не участвуют: это журнал и математика.</div>'
     return _shell("Ставки (paper)", "/bet", body)
 
@@ -711,6 +755,33 @@ page = page_dashboard  # обратная совместимость
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0]
+        if path.startswith("/static/"):
+            asset = ROOT / "app" / "ui" / "static" / Path(path).name
+            if not asset.exists():
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            data = asset.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/javascript; charset=utf-8")
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if path == "/api/ohlc" and _authed(self):
+            try:
+                rows = depth.ohlc_rows((CONFIG.get("dom") or {}).get("pair", "XBTUSD"), 60, 96)
+                body = json.dumps(rows).encode()
+            except depth.DepthError:
+                body = b"[]"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path == "/api/ping":
             body = b'{"ok": true}'
             self.send_response(200)
@@ -872,7 +943,7 @@ class Handler(BaseHTTPRequestHandler):
                 msg = f"записано: EV {ev:+.1%}, ставка {stake:.1%} банка"
             else:
                 msg = f"не записано: EV {ev:+.1%} ниже порога +3 % или ставка нулевая"
-            return _redirect(self, "/bet?msg=" + quote(msg))
+            return _redirect(self, "/bet?msg=" + msg)
 
         if path == "/calib/run":
             import subprocess
@@ -880,7 +951,7 @@ class Handler(BaseHTTPRequestHandler):
             subprocess.Popen([_sys.executable, str(ROOT / "tools" / "calibrate.py")],
                              cwd=str(ROOT), stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL)
-            return _redirect(self, "/calib?msg=" + quote("пересчёт запущен, обновите через минуту"))
+            return _redirect(self, "/calib?msg=пересчёт запущен, обновите через минуту")
 
         return _redirect(self, "/")
 

@@ -67,3 +67,31 @@ def imbalance(book: dict) -> float:
     b = sum(v for _, v in book["bids"]) or 0.0
     a = sum(v for _, v in book["asks"]) or 0.0
     return round((b - a) / (b + a), 4) if (a + b) else 0.0
+
+
+def ohlc(pair: str = "XBTUSD", interval: int = 60, count: int = 72) -> list[tuple[str, float]]:
+    """Свечи с публичного API биржи (Kraken), без ключа. Возвращает [(utc, close)]."""
+    from datetime import datetime as _dt, timezone as _tz
+    data = _get(f"https://api.kraken.com/0/public/OHLC?pair={pair}&interval={interval}")
+    if data.get("error"):
+        raise DepthError("ohlc: " + "; ".join(data["error"])[:100])
+    result = data.get("result") or {}
+    key = next((k for k in result if k != "last"), None)
+    if not key:
+        raise DepthError("ohlc: пустой ответ")
+    rows = result[key][-count:]
+    return [(_dt.fromtimestamp(int(r[0]), _tz.utc).isoformat(timespec="minutes"), float(r[4]))
+            for r in rows]
+
+
+def ohlc_rows(pair: str = "XBTUSD", interval: int = 60, count: int = 96) -> list[dict]:
+    """Свечи объектами для графика: time — секунды UTC (формат lightweight-charts)."""
+    data = _get(f"https://api.kraken.com/0/public/OHLC?pair={pair}&interval={interval}")
+    if data.get("error"):
+        raise DepthError("ohlc: " + "; ".join(data["error"])[:100])
+    result = data.get("result") or {}
+    key = next((k for k in result if k != "last"), None)
+    if not key:
+        raise DepthError("ohlc: пустой ответ")
+    return [{"time": int(r[0]), "open": float(r[1]), "high": float(r[2]),
+             "low": float(r[3]), "close": float(r[4])} for r in result[key][-count:]]

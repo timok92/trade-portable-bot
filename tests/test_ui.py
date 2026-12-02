@@ -185,6 +185,12 @@ def test_first_run_requires_password_then_works(tmp_path):
         for path in PAGES:
             html = op.open(f"{base}{path}", timeout=5).read().decode()
             assert "trade-portable" in html
+        asset = op.open(f"{base}/static/lightweight-charts.js", timeout=10)
+        assert asset.status == 200 and "javascript" in asset.headers.get("Content-Type", "")
+        assert len(asset.read()) > 100_000          # офлайн-бандл, без CDN
+        ohlc = json.loads(op.open(f"{base}/api/ohlc", timeout=20).read())
+        assert isinstance(ohlc, list)
+
         csv_resp = op.open(f"{base}/journal.csv", timeout=5)
         assert csv_resp.headers.get("Content-Type", "").startswith("text/csv")
         try:
@@ -224,3 +230,38 @@ def test_login_attempts_alert_and_block(tmp_path):
         srv.shutdown()
         srv.server_close()
         ui.GUARD = old
+
+
+def test_forms_work_after_login(tmp_path):
+    """Кнопки обязаны иметь эффект: ответ обучения, ставка, выход."""
+    from app.core.guard import Guard
+    old = ui.GUARD
+    ui.GUARD = Guard(tmp_path)
+    srv, base = _server()
+    try:
+        import http.cookiejar
+        jar = http.cookiejar.CookieJar()
+        op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+        op.open(f"{base}/setup", data=b"password=testpass123&repeat=testpass123", timeout=5)
+
+        html = op.open(f"{base}/learn/answer", data=b"item=q1&rating=3", timeout=10).read().decode()
+        assert "Обучение" in html
+
+        html = op.open(f"{base}/bet", data=b"event=&odds=0&fair=0", timeout=10).read().decode()
+        assert "проверьте" in html
+
+        html = op.open(f"{base}/bet", data=b"event=Test&odds=2.5&fair=0.45",
+                       timeout=10).read().decode()
+        assert "записано" in html
+
+        html = op.open(f"{base}/logout", data=b"", timeout=5).read().decode()
+        assert "Вход" in html or "Первый запуск" in html
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        ui.GUARD = old
+
+
+def test_dashboard_has_status_strip():
+    html = page_dashboard()
+    assert "сводка:" in html and ("дрейф:" in html) and "мозг:" in html

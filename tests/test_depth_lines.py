@@ -54,3 +54,12 @@ def test_store_dedups(tmp_path):
 def test_margin_math():
     assert lines.margin(2.0, 4.0, 4.0) == round(1 / 2 + 1 / 4 + 1 / 4 - 1, 4)
     assert lines.margin(3.0, 3.0, 3.0) == 0.0        # ровно три исхода с нулевой маржой
+
+
+def test_ohlc_parses_kraken_rows(monkeypatch):
+    payload = {"error": [], "result": {"XXBTZUSD": [
+        [1793577600, "1", "2", "0.5", "1.5", "1.6", "10", 5],
+        [1793581200, "1.5", "2.5", "1", "2.0", "2.1", "11", 6]], "last": 1793581200}}
+    monkeypatch.setattr(depth, "_get", lambda *a, **k: payload)
+    rows = depth.ohlc("XBTUSD", 60, 5)
+    assert len(rows) == 2 and rows[-1][1] == 2.0 and rows[-1][0].endswith("+00:00")
