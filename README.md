@@ -61,6 +61,7 @@ tools/      probe_env.py, verify_skeleton.py, registry.py
 | Новости | `/news [запрос]` — заголовки и ИИ-разбор по активу |
 | Капиталы | `/portfolio` — тестовый и реальный разделены; `/real <сумма>` задаёт реальный вручную |
 | Журнал | `/journal`, `/stats` (win rate, P&L), `/export` (CSV в `data/exports/`) |
+| События | `/events` — живые кэфы Pinnacle (1/X/2 по designation) и счёт TheSportsDB |
 | Обслуживание | `/backup` (копия `data/` в `backups/`), `/id`, `/instances`, `/status` |
 | Проверки | `python tools/bot_selftest.py` (33 проверки кнопок и команд, без сети), `python tools/health.py` (облако+webhook+панель+сторож) |
 | Режим | `config.app.json → bot.mode = "cloud"`: апдейты принимает облачный webhook, локальный поллер не стартует |

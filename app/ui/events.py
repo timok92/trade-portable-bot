@@ -85,6 +85,41 @@ def render(ctx: dict) -> str:
 
     src = ctx.get("source") or ""
     head = f'<div class="sub">источник: {html.escape(src)}</div>' if src else ""
+
+    feed_events = ctx.get("feed_events") or []
+    live = ctx.get("live") or []
+    feed_html = ""
+    if feed_events or live:
+        def _row(*cells):
+            return "<tr>" + "".join(f'<td style="padding:5px 10px">{c}</td>' for c in cells) + "</tr>"
+
+        blocks = []
+        if live:
+            rows = "".join(
+                _row(html.escape(str(e.get("status") or "")),
+                     html.escape(f'{e.get("home", "")} — {e.get("away", "")}'),
+                     f'<b>{html.escape(str(e.get("score", "")))}</b>',
+                     html.escape(str(e.get("league", ""))))
+                for e in live)
+            blocks.append('<div style="margin-top:10px"><b>Идут сейчас</b>'
+                          '<table style="width:100%;border-collapse:collapse">' + rows + '</table></div>')
+        if feed_events:
+            rows = "".join(
+                _row(html.escape((e.get("start") or "")[-5:] or "—"),
+                     html.escape(str(e.get("league", ""))),
+                     html.escape(f'{e.get("home", "")} — {e.get("away", "")}'),
+                     html.escape(str(e.get("tv") or "—")),
+                     html.escape(str(e.get("venue") or "—")))
+                for e in feed_events)
+            blocks.append('<div style="margin-top:10px"><b>Сегодня по расписанию</b>'
+                          '<table style="width:100%;border-collapse:collapse">'
+                          '<tr><th align="left">время</th><th align="left">лига</th>'
+                          '<th align="left">матч</th><th align="left">трансляция</th>'
+                          '<th align="left">стадион</th></tr>' + rows + '</table></div>')
+        feed_html = ('<div class="card" style="margin-top:14px">'
+                     '<div class="k">События и трансляции</div>'
+                     '<div class="sub">TheSportsDB · без ключа · кэш 10 минут</div>'
+                     + "".join(blocks) + '</div>')
     return (head + '<div class="strip">' + "".join(chips) + '</div>'
             '<div class="grid" style="grid-template-columns:1fr 320px;align-items:start">'
             f'<div>{"".join(cards) or "<div class=\'empty\'>Событий нет: источник не ответил.</div>"}</div>'
@@ -93,4 +128,4 @@ def render(ctx: dict) -> str:
             '<div class="sub" style="margin-top:10px">Это черновик, не ставка. Деньги не участвуют, '
             '18+. Журнал с EV — на странице «Ставки».</div>'
             '<form method="post" action="/coupon/clear" style="margin-top:8px">'
-            '<button style="padding:6px 12px">Очистить</button></form></div></div>')
+            '<button style="padding:6px 12px">Очистить</button></form></div></div>' + feed_html)

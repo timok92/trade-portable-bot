@@ -632,12 +632,20 @@ def page_events(sid: str, league: str = "", stake: float | None = None) -> str:
             source = "архив football-data (live недоступен)"
         except Exception:
             rows = []
+    feed_events, live_rows = [], []
+    try:
+        from app.bet import feed as bet_feed
+        feed_events = bet_feed.events()[:12]
+        live_rows = bet_feed.livescore()[:8]
+    except Exception:                       # noqa: BLE001 — сеть чужого сервиса
+        feed_events, live_rows = [], []
     legs = coupon.legs(sid)
     total = coupon.total_odds(sid) if legs else 0.0
     payout = coupon.payout(sid, stake) if (legs and stake) else None
     return events_view.render({"events": rows, "league": league, "sid": sid,
                                "coupon": legs, "total_odds": total,
-                               "stake": stake, "payout": payout, "source": source})
+                               "stake": stake, "payout": payout, "source": source,
+                               "feed_events": feed_events, "live": live_rows})
 
 
 def page_bets() -> str:

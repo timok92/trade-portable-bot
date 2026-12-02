@@ -72,7 +72,14 @@ def live_moneyline(limit: int = 8, sport: int = SPORT_FOOTBALL) -> list[dict]:
         mu = matchups.get(m.get("matchupId"))
         if not mu or mu.get("type") != "matchup":
             continue
-        prices = [p.get("price") for p in (m.get("prices") or []) if p.get("price")]
+        # Pinnacle отдаёт цены в произвольном порядке, исход задаётся полем designation.
+        # Раньше брали prices[:3] как есть — 1/X/2 были перепутаны (проверено 03.12.2026).
+        by_des = {str(p.get("designation") or ""): p.get("price")
+                  for p in (m.get("prices") or [])}
+        ordered = [by_des.get("home"), by_des.get("draw"), by_des.get("away")]
+        if any(v is None for v in ordered):
+            ordered = [p.get("price") for p in (m.get("prices") or [])][:3]
+        prices = [v for v in ordered if v]
         if len(prices) < 2:
             continue
         home, away = _names(mu)

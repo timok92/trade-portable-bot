@@ -25,6 +25,7 @@ TECH = NL.join(["", "<b>Технические команды</b>",
                 "/lines — архив линий букмекеров", "/odds — EV и размер ставки",
                 "/bet, /bets — журнал ставок (paper)", "/learn — режим обучения",
                 "/instances — экземпляры",
+                "/events — события дня и кэфы (Pinnacle/TheSportsDB)",
                 "/stats — итоги журнала (win rate, P&L)", "/export — журнал в CSV",
                 "/backup — копия данных проекта", "/id — chat id и id экземпляра",
                 "/delete, /wipe, /update, /patch — обслуживание (с кодом)"])
@@ -372,6 +373,8 @@ def _legacy(update: dict, root: Path | None = None) -> str | None:
             return "Журнал пуст."
         rows = json.loads(state.read_text(encoding="utf-8")).get("journal", [])
         return f"Записей в журнале: {len(rows)}" if rows else "Журнал пуст."
+    if cmd == "/events":
+        return _events_reply()
     if cmd == "/stats":
         return _stats(base)
     if cmd == "/export":
@@ -386,6 +389,37 @@ def _legacy(update: dict, root: Path | None = None) -> str | None:
                         f"экземпляр: <code>{ident.get('instance_id', '—')}</code>",
                 "markup": ui.main_kb()}
     return None
+
+
+def _events_reply() -> dict:
+    """События и кэфы в боте: живые линии Pinnacle + счёт TheSportsDB (кэш 10 минут)."""
+    lines = ["<b>События и кэфы</b>"]
+    try:
+        from app.bet import liveodds
+        rows = liveodds.live_moneyline(6)
+    except Exception:                                     # noqa: BLE001
+        rows = []
+    if rows:
+        for r in rows:
+            o = r.get("odds") or []
+            odds = " · ".join(f"{lab} {v}" for lab, v in zip(("1", "X", "2"), o))
+            lines.append(f"• {r['home']} — {r['away']}" if False else
+                         f"• {r.get('start', '')[-5:]} <b>{r['home']}</b> — {r['away']} · {odds}")
+    else:
+        lines.append("линии Pinnacle сейчас не отвечают")
+    try:
+        from app.bet import feed
+        live = feed.livescore()[:4]
+        if live:
+            lines.append("")
+            lines.append("<b>Идут сейчас</b>")
+            for e in live:
+                lines.append(f"• {e['home']} — {e['away']} <b>{e['score']}</b> ({e['status']})")
+    except Exception:                                     # noqa: BLE001
+        pass
+    lines.append("")
+    lines.append("<i>черновик для анализа, не ставка; 18+</i>")
+    return {"text": NL.join(lines), "markup": ui.main_kb()}
 
 
 def _stats(base: Path) -> dict:
