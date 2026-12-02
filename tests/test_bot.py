@@ -23,12 +23,18 @@ def upd(i, text, chat=1):
     return {"update_id": i, "message": {"chat": {"id": chat}, "text": text}}
 
 
+def text_of(reply):
+    """Новый интерфейс отвечает {"text", "markup"}; старые команды — строкой."""
+    return reply["text"] if isinstance(reply, dict) else (reply or "")
+
+
 def test_handlers():
-    assert "trade-portable" in handle(upd(1, "/status"))
-    assert "Экземпляр" in handle(upd(2, "/instances"))
-    assert "Команды" in handle(upd(3, "/start"))
+    assert "trade-portable" in text_of(handle(upd(1, "/status")))
+    assert "Экземпляр" in text_of(handle(upd(2, "/instances")))
+    start = handle(upd(3, "/start"))
+    assert "Trade Portable" in text_of(start) and isinstance(start, dict)
     assert handle(upd(4, "привет")) is None
-    assert "/cycle" in handle(upd(5, "/help"))
+    assert "/cycle" in text_of(handle(upd(5, "/help")))
 
 
 def test_cycle_command_is_wired(monkeypatch, tmp_path):
@@ -75,7 +81,7 @@ def test_start_sends_inline_menu(tmp_path):
     api = FakeAPI([upd(20, "/start", chat=1)])
     BotRunner(api, allowed_ids=[1], root=tmp_path).poll_once()
     chat, text, markup = api.sent[0]
-    assert chat == 1 and "Команды" in text
+    assert chat == 1 and "Trade Portable" in text
     assert markup and markup["inline_keyboard"][0][0]["callback_data"].startswith("cmd:/")
 
 
@@ -85,6 +91,7 @@ def test_menu_button_press_runs_command(tmp_path):
     api = FakeAPI([call])
     BotRunner(api, allowed_ids=[1], root=tmp_path).poll_once()
     assert api.sent and "trade-portable" in api.sent[0][1]
+    assert api.sent[0][2] and "keyboard" in api.sent[0][2]   # постоянное меню снизу
 
 
 def test_runner_filters_and_replies(tmp_path):

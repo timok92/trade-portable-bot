@@ -10,7 +10,10 @@
   Секрет не хранится ни в репозитории, ни в панели: он выводится из токена бота.
 - Держим «не спящим»: GitHub Actions `.github/workflows/keepalive.yml` пингует `/health` каждые 10 минут
   (Render free засыпает через 15 минут без трафика).
-- Проверка живости: `curl -s https://trade-portable-bot.onrender.com/health`.
+- Проверка живости: `curl -s https://trade-portable-bot.onrender.com/health` → `{"ok":true,...,"alerts_fired":N}`.
+- Алерты проверяются на каждом входящем сообщении и на пинге `/health` (GitHub Actions, ~10 минут):
+  сработавший уровень снимается и уходит сообщением в Telegram.
+- Меню команд в клиенте: `python tools/bot_webhook.py --set-commands` (11 команд).
 
 ## Почему не FadeHost
 На аккаунте FadeHost бесплатный слот занят ботом заявок (`orders-bot`); второй слот — $30/год.

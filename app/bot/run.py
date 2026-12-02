@@ -53,7 +53,10 @@ class BotRunner:
                 text = (call.get("data") or "").removeprefix("cmd:")
                 reply = handle({"message": {"chat": {"id": chat_id}, "text": text}})
                 if reply:
-                    self.api.send(chat_id, reply)
+                    body = reply.get("text", "") if isinstance(reply, dict) else str(reply)
+                    markup = reply.get("markup") if isinstance(reply, dict) else None
+                    if body:
+                        self.api.send(chat_id, body, markup)
                 try:
                     self.api.answer_callback(call.get("id", ""))
                 except Exception:
@@ -66,9 +69,10 @@ class BotRunner:
                 continue
             reply = handle(upd)
             if reply:
-                is_start = (upd.get("message") or {}).get("text", "").split()[0].lower() in (
-                    "/start", "/menu")
-                self.api.send(chat_id, reply, MENU if is_start else None)
+                markup = reply.get("markup") if isinstance(reply, dict) else None
+                text = reply.get("text", "") if isinstance(reply, dict) else str(reply)
+                if text:
+                    self.api.send(chat_id, text, markup)
         if updates:
             self._save_offset(self.offset)
         return len(updates)
@@ -92,6 +96,16 @@ def main(argv=None) -> int:
             return 1
         TelegramAPI(bot_env.token()).send(ids[0], args.send)
         print("отправлено")
+        return 0
+    cfg_file = ROOT / "config" / "app.json"
+    try:
+        bot_cfg = json.loads(cfg_file.read_text(encoding="utf-8")).get("bot") or {}
+    except Exception:
+        bot_cfg = {}
+    if str(bot_cfg.get("mode", "local")).lower() == "cloud":
+        # long polling и webhook несовместимы: Telegram отдаёт апдейты только одному.
+        # В облаке webhook уже стоит, локальный поллер его сносил (проверено 03.12.2026).
+        print(f"бот работает в облаке: {bot_cfg.get('url', '')} — локальный поллер не нужен")
         return 0
     pid_file = ROOT / "logs" / "bot.pid"
     pid_file.parent.mkdir(parents=True, exist_ok=True)

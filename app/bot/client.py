@@ -32,7 +32,7 @@ class TelegramAPI:
         return self._call("deleteWebhook", {"drop_pending_updates": False})
 
     def send(self, chat_id: int, text: str, reply_markup: dict | None = None) -> dict:
-        payload = {"chat_id": chat_id, "text": text[:4096],
+        payload = {"chat_id": chat_id, "text": text[:4096], "parse_mode": "HTML",
                    "disable_web_page_preview": True}
         if reply_markup:
             payload["reply_markup"] = reply_markup

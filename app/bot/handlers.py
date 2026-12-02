@@ -1,15 +1,35 @@
 # -*- coding: utf-8 -*-
-"""Команды бота: статус, экземпляры, журнал, управление с кодом."""
+"""Команды бота: интерфейс как в боте заявок (меню, карточки) + старый слой команд.
+
+Новый слой отвечает за то, что видит владелец в Telegram: постоянное меню снизу,
+цветные инлайн-кнопки, карточки инструмента/портфеля/алертов. Старые команды
+(/cycle, /calib, /bet, /learn и т.д.) сохранены без изменений — на них опираются
+тесты и панель, ломать их нельзя.
+"""
 from __future__ import annotations
 import json
 from pathlib import Path
 
-from app.bot import actions, registry
+from app.bot import actions, registry, ui, watch
+from app.bot import alerts as bot_alerts
 from app.learn import session as learn
 from app.bet import journal as bets, odds as betmath
 
 ROOT = Path(__file__).resolve().parents[2]
 NL = chr(10)
+
+TECH = NL.join(["", "<b>Технические команды</b>",
+                "/cycle — прогнать paper-цикл", "/calib — калибровка",
+                "/protections — срабатывания защит", "/drift — детекторы дрейфа",
+                "/journal — журнал решений", "/why — объяснить последнюю сделку",
+                "/lines — архив линий букмекеров", "/odds — EV и размер ставки",
+                "/bet, /bets — журнал ставок (paper)", "/learn — режим обучения",
+                "/instances — экземпляры",
+                "/delete, /wipe, /update, /patch — обслуживание (с кодом)"])
+
+HELP = ui.HELP + NL + TECH
+
+MENU = ui.welcome_kb()
 
 
 def _status_text() -> str:
@@ -17,31 +37,159 @@ def _status_text() -> str:
     return f"trade-portable v{cfg['version']} · режим paper · порт UI {cfg['ports']['ui']}"
 
 
-MENU = {
-    "inline_keyboard": [
-        [{"text": "Дашборд", "callback_data": "cmd:/status"},
-         {"text": "Цикл", "callback_data": "cmd:/cycle"}],
-        [{"text": "Обучение", "callback_data": "cmd:/learn"},
-         {"text": "Ставки", "callback_data": "cmd:/lines"}],
-        [{"text": "Защиты", "callback_data": "cmd:/protections"},
-         {"text": "Дрейф", "callback_data": "cmd:/drift"}],
-        [{"text": "Новости", "callback_data": "cmd:/news рынок"},
-         {"text": "Помощь", "callback_data": "cmd:/help"}],
-    ]
+# ------------------------------------------------------------------ данные UI
+def _state(base: Path) -> dict:
+    path = base / "data" / "state.json"
+    if path.exists():
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+    return {}
+
+
+def _accounts() -> dict:
+    from app.core import accounts
+    return accounts.load()
+
+
+def _quotes() -> dict:
+    from app.data import moex_catalog
+    try:
+        return moex_catalog.quotes()
+    except Exception:                                   # noqa: BLE001 — сеть ISS
+        return {}
+
+
+def _watchlist(base: Path) -> list[str]:
+    return watch.load(base / "data" / "watchlist.json")
+
+
+def _items(symbols: list[str]) -> dict:
+    from app.data import moex_catalog
+    out = {}
+    for sym in symbols:
+        out[sym] = moex_catalog.find(sym) or {"symbol": sym, "name": sym}
+    return out
+
+
+# ------------------------------------------------------------------ ответы меню
+def _quote_reply(base: Path, symbol: str) -> dict:
+    from app.data import moex_catalog
+    sym = (symbol or "").strip().upper()
+    item = moex_catalog.find(sym)
+    if not item:
+        hits = moex_catalog.search(sym, limit=1)
+        item = hits[0] if hits else None
+    if not item:
+        return {"text": f"Не нашёл «{sym}». Попробуйте /quote сбер или /quote SBER",
+                "markup": ui.main_kb()}
+    sym = item["symbol"]
+    quotes = _quotes()
+    return {"text": ui.quote_card(item, quotes.get(sym)), "markup": ui.main_kb()}
+
+
+def _quotes_reply(base: Path, _arg: str = "") -> dict:
+    symbols = _watchlist(base)
+    return {"text": ui.quotes_card(symbols, _items(symbols), _quotes()),
+            "markup": ui.tickers_kb(symbols)}
+
+
+def _forecast_reply(base: Path, symbol: str = "") -> dict:
+    import datetime as dt
+    from app.data import loader
+    from app.features import forecast
+    symbols = _watchlist(base)
+    sym = (symbol or "").strip().upper() or (symbols[0] if symbols else "SBER")
+    end = dt.date.today()
+    start = end - dt.timedelta(days=180)
+    try:
+        bars = loader.fetch_candles(sym, start.isoformat(), end.isoformat(), interval=24)
+    except Exception as exc:                            # noqa: BLE001 — сеть
+        return {"text": f"<b>{sym}</b>{NL}Свечи не загрузились: {type(exc).__name__}. "
+                        f"Проверьте связь с ISS и повторите.", "markup": ui.main_kb()}
+    return {"text": ui.forecast_card(sym, forecast.probability(bars)), "markup": ui.main_kb()}
+
+
+def _alerts_reply(base: Path, _arg: str = "") -> dict:
+    return {"text": ui.alerts_card(bot_alerts.rows(base / "data" / "bot_alerts.json"), _quotes()),
+            "markup": ui.main_kb()}
+
+
+def _news_reply(base: Path, query: str = "") -> dict:
+    from app.data import news as news_db
+    if query:
+        from app.llm.rag import search as rag_search
+        return {"text": ui.news_card(rag_search(query, k=6), query), "markup": ui.main_kb()}
+    return {"text": ui.news_card(news_db.latest(6)), "markup": ui.main_kb()}
+
+
+def _portfolio_reply(base: Path, _arg: str = "") -> dict:
+    return {"text": ui.portfolio_card(_state(base), _accounts()), "markup": ui.main_kb()}
+
+
+def _paper_reply(base: Path, _arg: str = "") -> dict:
+    return {"text": ui.paper_card(_state(base)), "markup": ui.main_kb()}
+
+
+def _settings_reply(base: Path, _arg: str = "") -> dict:
+    return {"text": ui.settings_card(_watchlist(base), _accounts()), "markup": ui.main_kb()}
+
+
+def _help_reply(_base: Path, _arg: str = "") -> dict:
+    return {"text": HELP, "markup": ui.main_kb()}
+
+
+BUTTONS = {
+    "📊 Котировки": _quotes_reply,
+    "📈 Прогноз": _forecast_reply,
+    "🔔 Алерты": _alerts_reply,
+    "📰 Новости": _news_reply,
+    "💼 Портфель": _portfolio_reply,
+    "🧪 Тест-капитал": _paper_reply,
+    "⚙️ Настройки": _settings_reply,
+    "❓ Помощь": _help_reply,
 }
 
-HELP = NL.join(["Команды:", "/status — версия и режим", "/cycle — прогнать paper-цикл",
-                "/learn — режим обучения", "/calib — калибровка", "/bet — журнал ставок",
-                "/news <запрос> — поиск по базе новостей (RAG)",
-                "/ai <вопрос> — спросить локальный мозг (с цитатами из базы)",
-                "/protections — срабатывания защит + A/B",
-                "/drift — детекторы дрейфа (PH/ADWIN/EDDM)",
-                "/why — объяснить последнюю сделку",
-                "/lines — линия букмекеров (бесплатный архив)",
-                "/instances — экземпляры", "/journal — журнал решений",
-                "/delete, /wipe, /update, /patch — управление", "/help — справка"])
+
+def _status(base: Path) -> dict:
+    import time as _time
+    cfg = json.loads((base / "config" / "app.json").read_text(encoding="utf-8"))
+    quotes = _quotes()
+    ts = quotes.get("_ts") or 0
+    age = int(_time.time() - ts) if ts else None
+    if age is None:
+        fresh = "нет данных"
+    elif age < 120:
+        fresh = f"{age} c назад"
+    else:
+        fresh = f"{age // 60} мин назад — данные старые"
+    state = _state(base)
+    return {"text": (f"<b>trade-portable</b> v{cfg['version']}{NL}"
+                     f"режим: paper · порт UI {cfg['ports']['ui']}{NL}"
+                     f"котировки ISS: {fresh}{NL}"
+                     f"капитал (тест): {state.get('equity', '—')} ₽{NL}"
+                     f"наблюдение: {', '.join(_watchlist(base))}"),
+            "markup": ui.main_kb()}
 
 
+def _set_real(base: Path, raw: str) -> dict:
+    from app.core import accounts
+    try:
+        value = float(raw.replace(" ", "").replace(",", "."))
+    except ValueError:
+        return {"text": "формат: /real 100000", "markup": ui.main_kb()}
+    data = accounts.load()
+    data.setdefault("real", {})["balance"] = value
+    data["real"]["connected"] = True
+    data["real"]["note"] = "задано вручную владельцем"
+    accounts.save(data)
+    shown = f"{value:,.2f}".replace(",", " ")
+    return {"text": f"реальный капитал записан: {shown} ₽ (вручную, не с брокера)",
+            "markup": ui.main_kb()}
+
+
+# ------------------------------------------------------------- старые команды
 def _run_cycle(base: Path) -> str:
     """Цикл гоняет отдельный интерпретатор: у бота и у конвейера могут быть разные venv."""
     import subprocess
@@ -56,7 +204,7 @@ def _run_cycle(base: Path) -> str:
     return NL.join(lines[:3])
 
 
-def _items(base: Path):
+def _items_learn(base: Path):
     return learn.load_items(base / "content" / "items.json")
 
 
@@ -65,7 +213,7 @@ def _current_path(base: Path) -> Path:
 
 
 def _learn_start(base: Path, user: int) -> str:
-    items = _items(base)
+    items = _items_learn(base)
     if not items:
         return "Контент не найден."
     picked = learn.pick(str(user), items, path=base / "data" / "learn.db")
@@ -84,7 +232,7 @@ def _answer(base: Path, user: int, choice: int) -> str:
     cur = json.loads(path.read_text(encoding="utf-8"))
     if cur.get("user") != user:
         return "Это вопрос другого пользователя."
-    item = next((i for i in _items(base) if i["id"] == cur["item"]), None)
+    item = next((i for i in _items_learn(base) if i["id"] == cur["item"]), None)
     if not item:
         return "Вопрос не найден."
     ok = (choice - 1) == item["correct"]
@@ -93,7 +241,7 @@ def _answer(base: Path, user: int, choice: int) -> str:
     return ("Верно. " if ok else "Неверно. ") + item["why"]
 
 
-def handle(update: dict, root: Path | None = None) -> str | None:
+def _legacy(update: dict, root: Path | None = None) -> str | None:
     base = Path(root or ROOT)
     msg = update.get("message") or {}
     text = (msg.get("text") or "").strip()
@@ -101,10 +249,6 @@ def handle(update: dict, root: Path | None = None) -> str | None:
         return None
     parts = text.split()
     cmd = parts[0].split("@")[0].lower()
-    if cmd in ("/start", "/help"):
-        return HELP
-    if cmd == "/menu":
-        return "Меню ниже"
     if cmd == "/calib":
         path = base / "data" / "calibration.json"
         if not path.exists():
@@ -113,20 +257,8 @@ def handle(update: dict, root: Path | None = None) -> str | None:
         runs = data.get("runs") or {}
         return NL.join([f"калибровка {data.get('ts', '')[:16]}"] +
                        [f"{k}: ECE {v.get('ece')} · Brier {v.get('brier')}" for k, v in runs.items()])
-    if cmd == "/status":
-        return _status_text()
     if cmd == "/cycle":
         return _run_cycle(base)
-    if cmd == "/news":
-        query = " ".join(parts[1:]).strip()
-        if not query:
-            return "формат: /news дивиденды лукойл"
-        from app.data import news as news_db
-        from app.llm.rag import search as rag_search
-        hits = rag_search(query, k=3)
-        if not hits:
-            return f"По запросу ничего не нашлось (в базе {news_db.count()} новостей)."
-        return NL.join(f"{h['ts'][:16]} · {h['source']} · {h['title']}" for h in hits)
     if cmd == "/ai":
         question = " ".join(parts[1:]).strip()
         if not question:
@@ -144,19 +276,19 @@ def handle(update: dict, root: Path | None = None) -> str | None:
         if not path.exists():
             return "Отчёта защит нет: запустите /cycle или tools/weekly.py"
         data = json.loads(path.read_text(encoding="utf-8"))
-        parts = [f"отчёт {data.get('ts', '')[:16]}"]
+        rows = [f"отчёт {data.get('ts', '')[:16]}"]
         for setup, run in (data.get("runs") or {}).items():
             hits = (run.get("protections") or {}).get("hits") or {}
-            parts.append(f"{setup}: стоп-серия {hits.get('StoplossGuard', 0)}, "
-                         f"кулдаун {hits.get('CooldownPeriod', 0)}, "
-                         f"убыт. пара {hits.get('LowProfitPairs', 0)} · "
-                         f"ожидание {run.get('expectancy_R')}R")
+            rows.append(f"{setup}: стоп-серия {hits.get('StoplossGuard', 0)}, "
+                        f"кулдаун {hits.get('CooldownPeriod', 0)}, "
+                        f"убыт. пара {hits.get('LowProfitPairs', 0)} · "
+                        f"ожидание {run.get('expectancy_R')}R")
         state = base / "data" / "state.json"
         if state.exists():
             duel = json.loads(state.read_text(encoding="utf-8")).get("duel_verdict") or {}
             if duel:
-                parts.append(f"A/B в цикле: n={duel.get('n')} · {duel.get('verdict')}")
-        return NL.join(parts)
+                rows.append(f"A/B в цикле: n={duel.get('n')} · {duel.get('verdict')}")
+        return NL.join(rows)
     if cmd == "/drift":
         state = base / "data" / "state.json"
         if not state.exists():
@@ -230,11 +362,85 @@ def handle(update: dict, root: Path | None = None) -> str | None:
         return _answer(base, msg.get("chat", {}).get("id", 0), int(parts[1]))
     if cmd == "/progress":
         from app.learn import store
-        return f"Ответов всего: {store.count_reviews(str(msg.get('chat', {}).get('id', 0)), path=base / 'data' / 'learn.db')}"
+        return (f"Ответов всего: "
+                f"{store.count_reviews(str(msg.get('chat', {}).get('id', 0)), path=base / 'data' / 'learn.db')}")
     if cmd == "/journal":
         state = base / "data" / "state.json"
         if not state.exists():
             return "Журнал пуст."
         rows = json.loads(state.read_text(encoding="utf-8")).get("journal", [])
         return f"Записей в журнале: {len(rows)}" if rows else "Журнал пуст."
+    return None
+
+
+# ------------------------------------------------------------------ вход
+def handle(update: dict, root: Path | None = None):
+    """str — старый формат ответа; dict {"text", "markup"} — новый интерфейс."""
+    base = Path(root or ROOT)
+    if update.get("_callback"):                       # нажатие инлайн-кнопки
+        update = {"message": {"chat": {"id": update.get("chat") or 0},
+                              "text": str(update["_callback"])}}
+    msg = update.get("message") or {}
+    text = (msg.get("text") or "").strip()
+    if not text:
+        return None
+
+    if text in BUTTONS:
+        return BUTTONS[text](base)
+
+    parts = text.split()
+    cmd = parts[0].split("@")[0].lower()
+    arg = " ".join(parts[1:]).strip()
+
+    if cmd in ("/start", "/menu"):
+        return {"text": ui.WELCOME, "markup": ui.welcome_kb()}
+    if cmd == "/help":
+        return {"text": HELP, "markup": ui.main_kb()}
+    if cmd == "/status":
+        return _status(base)
+    if cmd == "/quote":
+        return _quote_reply(base, arg) if arg else _quotes_reply(base)
+    if cmd == "/quotes":
+        return _quotes_reply(base)
+    if cmd == "/forecast":
+        return _forecast_reply(base, arg)
+    if cmd == "/alerts":
+        return _alerts_reply(base)
+    if cmd == "/alert" and arg:
+        bits = arg.split()
+        try:
+            level = float(bits[1].replace(",", "."))
+        except (IndexError, ValueError):
+            return {"text": "формат: /alert SBER 320 above (или below)", "markup": ui.main_kb()}
+        side = bits[2].lower() if len(bits) > 2 else "above"
+        row = bot_alerts.add(bits[0], level, side, base / "data" / "bot_alerts.json")
+        arrow = "выше" if side == "above" else "ниже"
+        return {"text": f"Алерт #{row['id']}: {row['symbol']} {arrow} {level} ₽. "
+                        f"Сообщу, когда сработает.", "markup": ui.main_kb()}
+    if cmd == "/unalert" and arg.isdigit():
+        ok = bot_alerts.remove(int(arg), base / "data" / "bot_alerts.json")
+        return {"text": "снял алерт" if ok else "такого алерта нет", "markup": ui.main_kb()}
+    if cmd == "/news":
+        return _news_reply(base, arg)
+    if cmd == "/add" and arg:
+        return {"text": f"в списке: {', '.join(watch.add(arg.split()[0], base / 'data' / 'watchlist.json'))}",
+                "markup": ui.main_kb()}
+    if cmd == "/del" and arg:
+        return {"text": f"в списке: {', '.join(watch.remove(arg.split()[0], base / 'data' / 'watchlist.json'))}",
+                "markup": ui.main_kb()}
+    if cmd in ("/portfolio", "/positions"):
+        return _portfolio_reply(base)
+    if cmd == "/paper":
+        return _paper_reply(base)
+    if cmd == "/real" and arg:
+        return _set_real(base, arg)
+
+    legacy = _legacy(update, root)
+    if legacy:
+        return legacy
+
+    from app.data import moex_catalog
+    hits = moex_catalog.search(text, limit=1)
+    if hits:
+        return _quote_reply(base, hits[0]["symbol"])
     return None

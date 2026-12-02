@@ -48,6 +48,56 @@ def path_ok(path: str, headers) -> bool:
     return False
 
 
+def check_alerts() -> int:
+    """Проверка алертов при пинге /health: бот живёт на бесплатном плане без таймеров."""
+    try:
+        from app.bot import alerts as bot_alerts
+        from app.data import moex_catalog
+        quotes = moex_catalog.quotes()
+        fired = bot_alerts.check(quotes)
+        token = bot_env.token()
+        ids = sorted(bot_env.allowed_ids())
+        if not (token and ids):
+            return 0
+        import urllib.request
+        for row in fired:
+            body = json.dumps({"chat_id": ids[0], "text": bot_alerts.text_for(row),
+                               "parse_mode": "HTML"}).encode()
+            req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage",
+                                         data=body, headers={"Content-Type": "application/json"})
+            try:
+                urllib.request.urlopen(req, timeout=15).read()
+            except Exception:                                  # noqa: BLE001
+                pass
+        return len(fired)
+    except Exception:                                          # noqa: BLE001
+        return 0
+
+
+def set_commands() -> None:
+    """Меню команд в клиенте Telegram — как /start-меню у бота заявок."""
+    token = bot_env.token()
+    if not token:
+        raise SystemExit("нет TELEGRAM_BOT_TOKEN")
+    commands = [
+        {"command": "start", "description": "меню и приветствие"},
+        {"command": "quotes", "description": "котировки списка наблюдения"},
+        {"command": "quote", "description": "карточка инструмента: /quote SBER"},
+        {"command": "forecast", "description": "прогноз по свечам"},
+        {"command": "alert", "description": "алерт по цене: /alert SBER 320 above"},
+        {"command": "alerts", "description": "мои алерты"},
+        {"command": "news", "description": "новости и поиск по активу"},
+        {"command": "portfolio", "description": "капиталы и позиции"},
+        {"command": "paper", "description": "тестовый капитал"},
+        {"command": "status", "description": "версия, режим, свежесть данных"},
+        {"command": "help", "description": "все команды"},
+    ]
+    body = json.dumps({"commands": commands}).encode()
+    req = urllib.request.Request(f"https://api.telegram.org/bot{token}/setMyCommands",
+                                 data=body, headers={"Content-Type": "application/json"})
+    print(urllib.request.urlopen(req, timeout=20).read().decode())
+
+
 def reply(update: dict) -> tuple[int, str]:
     msg = update.get("message") or {}
     chat = (msg.get("chat") or {}).get("id")
@@ -62,11 +112,19 @@ def reply(update: dict) -> tuple[int, str]:
     allowed = bot_env.allowed_ids()
     if allowed and chat not in allowed:
         return 200, "ignored"
-    text = handle(update) or "нет ответа"
+    result = handle(update) or "нет ответа"
+    markup = None
+    if isinstance(result, dict):
+        text, markup = result.get("text", ""), result.get("markup")
+    else:
+        text = str(result)
     token = bot_env.token()
     if token:
-        body = json.dumps({"chat_id": chat, "text": text[:4096],
-                           "disable_web_page_preview": True}).encode()
+        payload = {"chat_id": chat, "text": text[:4096], "parse_mode": "HTML",
+                   "disable_web_page_preview": True}
+        if markup:
+            payload["reply_markup"] = markup
+        body = json.dumps(payload).encode()
         req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage",
                                      data=body, headers={"Content-Type": "application/json"})
         try:
@@ -87,7 +145,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):                                   # noqa: N802
         if self.path.startswith("/health"):
-            return self._send(200, json.dumps({"ok": True, "mode": "webhook"}))
+            fired = check_alerts()
+            return self._send(200, json.dumps({"ok": True, "mode": "webhook",
+                                               "alerts_fired": fired}))
         self._send(404, "{}")
 
     def do_POST(self):                                  # noqa: N802
@@ -122,10 +182,15 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8080")))
     ap.add_argument("--secret", default=secret())
     ap.add_argument("--set-webhook", metavar="URL")
+    ap.add_argument("--set-commands", action="store_true", help="меню команд в Telegram")
+    ap.add_argument("--selftest", action="store_true", help="проверки без сети")
     args = ap.parse_args()
     os.environ["BOT_WEBHOOK_SECRET"] = args.secret
-    if args.set_webhook:
-        return set_webhook(args.set_webhook) or 0
+    if args.set_commands:
+        return set_commands() or 0
+    if args.selftest:
+        from tools.bot_selftest import run as selftest
+        return selftest()
     srv = ThreadingHTTPServer(("0.0.0.0", args.port), Handler)
     print(f"webhook: http://0.0.0.0:{args.port}/tg/{args.secret}/  (health: /health)")
     srv.serve_forever()
