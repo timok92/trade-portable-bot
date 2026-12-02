@@ -86,14 +86,20 @@ def read(path: str) -> dict | None:
 
 
 def write(path: str, payload: dict, message: str) -> bool:
+    """Запись файла в ветку состояния. Гонка «файл уже есть, sha не знали» — повтор с sha."""
     if not enabled():
         return False
     ensure_branch()
-    code, data = _request("GET", path)
-    sha = data.get("sha") if code == 200 else None
-    body = {"message": message, "branch": BRANCH,
-            "content": base64.b64encode(json.dumps(payload, ensure_ascii=False, indent=1).encode()).decode()}
-    if sha:
-        body["sha"] = sha
-    code, _ = _request("PUT", path, body)
-    return code in (200, 201)
+    content = base64.b64encode(json.dumps(payload, ensure_ascii=False, indent=1).encode()).decode()
+    for attempt in (1, 2):
+        code, data = _request("GET", path)
+        sha = data.get("sha") if code == 200 else None
+        body = {"message": message, "branch": BRANCH, "content": content}
+        if sha:
+            body["sha"] = sha
+        code, _ = _request("PUT", path, body)
+        if code in (200, 201):
+            return True
+        if attempt == 1:
+            ensure_branch()
+    return False
