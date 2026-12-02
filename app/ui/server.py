@@ -194,6 +194,9 @@ _LEFT_CSS = """
   border:1px solid oklch(35% .01 250);color:inherit;border-radius:8px;padding:3px 9px;
   cursor:pointer;font-size:13px}
 #gstripChk:checked ~ .gstrip{display:none}
+#side a{border:0 !important;background:transparent !important;box-shadow:none !important;
+  outline:none !important;border-radius:0 !important}
+#side a.on{background:oklch(28% .01 250) !important}
 """
 
 
@@ -254,7 +257,13 @@ def _shell(title, active, body):
   <span class="pill">сводка: {checked_now}</span>
 </div>
 {_capital_line()}
-{body}</main></html>"""
+{body}</main>
+<script>/* наследие старых стилей nav: убираем рамки у пунктов меню */
+document.querySelectorAll('#side a').forEach(function(a){{
+  a.style.border='0'; a.style.borderRadius='0';
+  a.style.background=a.classList.contains('on')?'oklch(28% .01 250)':'transparent';
+  a.style.padding='6px 14px';
+}});</script></html>"""
 
 
 def _capital_line() -> str:
