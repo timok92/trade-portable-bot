@@ -295,6 +295,17 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Escape') { ticket.classList.remove('on');
     document.getElementById('help').classList.remove('on'); }
 });
+// живое обновление: опрос каждые 30 с (WebSocket-источника у ISS нет, честно — поллинг)
+setInterval(() => {
+  const started = performance.now();
+  fetch('/api/bars?symbol=' + encodeURIComponent(SYM) + '&tf=' + encodeURIComponent(TF))
+    .then(r => r.json()).then(rows => {
+      if (!rows.length) { document.getElementById('conn').textContent = 'offline'; return; }
+      DATA = rows; candles.setData(rows); drawInd();
+      document.getElementById('conn').textContent = 'live';
+      document.getElementById('lat').textContent = Math.round(performance.now() - started) + ' мс';
+    }).catch(() => { document.getElementById('conn').textContent = 'offline'; });
+}, 30000);
 document.getElementById('help-close').onclick = () =>
   document.getElementById('help').classList.remove('on');
 </script>"""
