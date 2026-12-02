@@ -25,3 +25,5 @@ dist/
 models/*.gguf
 keys/keys.env
 llama/
+deploy/keys.env
+deploy/providers.json
