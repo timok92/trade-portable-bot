@@ -141,7 +141,7 @@ def run_cycle(bars_by_ticker: dict, state: dict | None, profile: dict, deposit: 
                              for x in broker.positions if x["status"] == "open"],
                "journal": [{"ts": j.get("closed") or now_iso, "ticker": j["ticker"],
                             "p": j.get("p"), "outcome": j["outcome"],
-                            "note": j.get("horizon", "")}
+                            "pnl": j.get("pnl_pct"), "note": j.get("horizon", "")}
                            for j in broker.journal][-200:],
                "drawdown_pct": round(guard.drawdown_pct(), 3),
                "protections": guard.report(), "duel": duel.to_dict(),

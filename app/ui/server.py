@@ -27,7 +27,7 @@ from app.core import killswitch
 from app.ui import authviews, dash, events as events_view, terminal
 from app.core.guard import Guard
 from app.core.identity import Identity
-from app.data import depth, store, tape
+from app.data import depth, okx, store, tape
 from app.ui import domviews
 from app.learn import session as learn
 from app.learn import store as learn_store
@@ -237,16 +237,33 @@ def page_positions() -> str:
 
 def page_journal() -> str:
     st = _load_state() or {}
+    rows_all = st.get("journal") or []
+    deals = len(rows_all)
+    wins = sum(1 for r in rows_all if r.get("outcome") == 1)
+    pnls = [float(r["pnl"]) for r in rows_all if isinstance(r.get("pnl"), (int, float))]
+    total_pnl = round(sum(pnls), 2) if pnls else None
+    kpi = (f'<div class="grid"><div class="card"><div class="k">Сделок</div><div class="v">{deals}</div></div>'
+           f'<div class="card"><div class="k">Побед</div><div class="v">{wins}</div>'
+           f'<div class="sub">hit {wins / deals:.1%}</div></div>' if deals else "")
+    if deals:
+        kpi += (f'<div class="card"><div class="k">Сумма P&L</div><div class="v">{_num(total_pnl, "%")}</div>'
+                f'<div class="sub">по закрытым сделкам paper</div></div>'
+                f'<div class="card"><div class="k">Последние 20</div>'
+                f'<div class="v">{sum(1 for r in rows_all[-20:] if r.get("outcome") == 1)}</div>'
+                f'<div class="sub">побед из {len(rows_all[-20:])}</div></div></div>')
+    else:
+        kpi = ('<div class="empty">Сделок нет: журнал пуст. Числа появятся после первого '
+               'закрытого цикла — это не нулевая доходность.</div>')
     rows = []
     for row in st.get("journal", []):
         rows.append({**row, "почему": f'<a href="/why?ts={row.get("ts", "")}'
                                         f'&ticker={row.get("ticker", "")}">объяснить</a>'})
     if not rows:
-        return _shell("Журнал решений", "/journal",
-                      '<div class="empty">Нет данных: журнал пуст. Это не ноль, а отсутствие записей.</div>')
+        body = ('<div class="empty">Записей нет: журнал пуст. Это не ноль, а отсутствие сделок.</div>')
+        return _shell("Журнал решений", "/journal", kpi + body)
     body = _table(rows, ["ts", "ticker", "p", "outcome", "note", "почему"])
     body += '<div class="sub" style="margin-top:12px"><a href="/journal.csv">Скачать журнал CSV</a></div>'
-    return _shell("Журнал решений", "/journal", body)
+    return _shell("Журнал решений", "/journal", kpi + body)
 
 
 def page_why(ts: str = "", ticker: str = "") -> str:
@@ -466,8 +483,12 @@ def page_terminal(ticker: str = "", note: str = "") -> str:
                            for r in reversed(rows)], ["время", "цена", "объём", "сторона"]) if rows else                 '<div class="empty">Сделок нет: рынок закрыт (ISS отдаёт текущую сессию).</div>'
         except Exception:
             book = '<div class="empty">Лента недоступна: ISS не ответил.</div>'
+    market_cfg = CONFIG.get("terminal") or {}
+    items = ([{"sym": s, "market": "stock"} for s in market_cfg.get("stocks", CONFIG["tickers"])]
+             + [{"sym": s, "market": "futures"} for s in market_cfg.get("futures", [])]
+             + [{"sym": s, "market": "crypto"} for s in market_cfg.get("crypto", [])])
     body = terminal.render({
-        "tickers": CONFIG["tickers"], "ticker": tick,
+        "tickers": items, "ticker": tick,
         "positions": st.get("positions") or [], "equity": st.get("equity"),
         "drawdown": st.get("drawdown_pct"), "book_html": book, "order_note": note})
     return _shell("Терминал", "/terminal", body)
@@ -872,7 +893,12 @@ class Handler(BaseHTTPRequestHandler):
             qs = parse_qs(urlparse(self.path).query)
             symbol = (qs.get("symbol", [""])[0] or "").upper()
             try:
-                if symbol in CONFIG["tickers"]:
+                futures = (CONFIG.get("terminal") or {}).get("futures") or []
+                if "-" in symbol:
+                    rows = okx.candles(symbol, "1m", 300)
+                elif symbol in futures:
+                    rows = tape.futures(symbol, "1", 300)
+                elif symbol in CONFIG["tickers"]:
                     rows = tape.candles(symbol, "1", limit=300)
                 else:
                     rows = depth.ohlc_rows(

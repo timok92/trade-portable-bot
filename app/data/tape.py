@@ -69,13 +69,14 @@ def stats(rows: list[dict], buckets: int = 6) -> dict:
             "profile": top}
 
 
-def candles(ticker: str, interval: str = "1", board: str = "TQBR",
-            limit: int = 300) -> list[dict]:
+def iss_candles(secid: str, engine: str = "stock", market: str = "shares",
+                board: str = "TQBR", interval: str = "1", limit: int = 300) -> list[dict]:
     """Минутные свечи MOEX (бесплатно, без ключа). Пусто в выходной — ищем до 5 дней назад."""
     from datetime import datetime, timedelta, timezone
     day = (datetime.now(timezone.utc) + timedelta(hours=3)).date()
     for _ in range(5):
-        data = _get(f"{BASE}/{board}/securities/{ticker}/candles.json?iss.meta=off"
+        data = _get(f"https://iss.moex.com/iss/engines/{engine}/markets/{market}/boards/"
+                    f"{board}/securities/{secid}/candles.json?iss.meta=off"
                     f"&interval={interval}&from={day.isoformat()}")
         block = data.get("candles") or {}
         rows = block.get("data") or []
@@ -92,3 +93,14 @@ def candles(ticker: str, interval: str = "1", board: str = "TQBR",
             return out
         day -= timedelta(days=1)
     return []
+
+
+def candles(ticker: str, interval: str = "1", board: str = "TQBR",
+            limit: int = 300) -> list[dict]:
+    """Акции MOEX (TQBR) — тонкая обёртка над iss_candles."""
+    return iss_candles(ticker, "stock", "shares", board, interval, limit)
+
+
+def futures(ticker: str, interval: str = "1", limit: int = 300) -> list[dict]:
+    """Фьючерсы FORTS (Si, RTS…): бесплатные минутные свечи ISS."""
+    return iss_candles(ticker, "futures", "forts", "RFUD", interval, limit)

@@ -16,27 +16,35 @@ def _num(value, digits: int = 2) -> str:
     return "нет данных" if value is None else f"{value:.{digits}f}"
 
 
-def _one(ticker: str) -> list[dict]:
+def _one(item: dict) -> list[dict]:
+    sym, market = item["sym"], item.get("market", "stock")
     try:
-        return tape.candles(ticker, "1", limit=120)
+        if market == "crypto":
+            from app.data import okx
+            return okx.candles(sym, "1m", 120)
+        if market == "futures":
+            return tape.futures(sym, "1", 120)
+        return tape.candles(sym, "1", limit=120)
     except Exception:
         return []
 
 
-def watchlist(tickers: list[str]) -> list[dict]:
+def watchlist(items: list[dict] | list[str]) -> list[dict]:
     from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(max_workers=min(5, max(1, len(tickers)))) as pool:
-        loaded = list(pool.map(_one, tickers))
+    norm = [i if isinstance(i, dict) else {"sym": i, "market": "stock"} for i in items]
+    with ThreadPoolExecutor(max_workers=min(6, max(1, len(norm)))) as pool:
+        loaded = list(pool.map(_one, norm))
     rows = []
-    for ticker, bars in zip(tickers, loaded):
+    for item, bars in zip(norm, loaded):
+        ticker = item["sym"]
         if not bars:
-            rows.append({"тикер": ticker, "цена": "нет данных", "изм %": "нет данных",
-                         "баров": 0})
+            rows.append({"тикер": ticker, "рынок": item.get("market", "stock"),
+                         "цена": "нет данных", "изм %": "нет данных", "баров": 0})
             continue
         first, last = bars[0]["open"], bars[-1]["close"]
         change = (last - first) / first * 100 if first else 0.0
-        rows.append({"тикер": ticker, "цена": _num(last), "изм %": f"{change:+.2f}",
-                     "баров": len(bars)})
+        rows.append({"тикер": ticker, "рынок": item.get("market", "stock"),
+                     "цена": _num(last), "изм %": f"{change:+.2f}", "баров": len(bars)})
     return rows
 
 
@@ -47,6 +55,7 @@ def render(ctx: dict) -> str:
         f'<a href="/terminal?t={html.escape(r["тикер"])}" style="display:flex;justify-content:space-between;'
         f'padding:8px 10px;border-bottom:1px solid oklch(30% .01 250);color:inherit;'
         f'text-decoration:none"><b>{html.escape(r["тикер"])}</b>'
+        f'<span class="sub" style="font-size:10px;margin:0 4px">{html.escape(str(r["рынок"]))}</span>'
         f'<span>{html.escape(str(r["цена"]))} '
         f'<span style="color:{"oklch(75% .12 150)" if str(r["изм %"]).startswith("+") else "oklch(70% .15 25)"}">'
         f'{html.escape(str(r["изм %"]))}%</span></span></a>'

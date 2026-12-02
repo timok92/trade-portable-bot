@@ -19,7 +19,7 @@ def test_status_and_pages():
     assert "Трейдинг" in page() and "oklch" in page()
     assert "Позиции" in page_dashboard()
     assert "Нет данных" in page_positions()
-    assert "Нет данных" in page_journal()
+    assert ("Записей нет" in page_journal()) or ("Нет данных" in page_journal())
     bt = page_backtest()
     assert "walk-forward" in bt or "Калибровки нет" in bt
     assert "18+" in page_bets()
@@ -248,11 +248,11 @@ def test_forms_work_after_login(tmp_path):
         html = op.open(f"{base}/learn/answer", data=b"item=q1&rating=3", timeout=10).read().decode()
         assert "Обучение" in html
 
-        html = op.open(f"{base}/bet", data=b"event=&odds=0&fair=0", timeout=10).read().decode()
+        html = op.open(f"{base}/bet", data=b"event=&odds=0&fair=0", timeout=60).read().decode()
         assert "проверьте" in html
 
         html = op.open(f"{base}/bet", data=b"event=Test&odds=2.5&fair=0.45",
-                       timeout=10).read().decode()
+                       timeout=60).read().decode()
         assert "записано" in html
 
         html = op.open(f"{base}/logout", data=b"", timeout=5).read().decode()

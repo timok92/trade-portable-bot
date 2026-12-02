@@ -141,6 +141,10 @@ SameSite=Strict, 12 ч), есть `/logout`.
 | **Лента сделок MOEX** | `iss.moex.com/.../trades.json` | **200** | нет |
 | **Минутные свечи MOEX** | `iss.moex.com/.../candles.json?interval=1` | **200** | нет |
 | **Живые кэфы 1/X/2** | `guest.api.arcadia.pinnacle.com` | **200** | нет |
+| **Фьючерсы FORTS** | `iss.moex.com/iss/engines/futures/...` | **200** | нет |
+| **Крипто-свечи/тикеры** | `www.okx.com/api/v5` | **200** | нет |
+| FRED | `api.stlouisfed.org` | 400 | ключ |
+| Twelve Data | `api.twelvedata.com` | 401 | ключ |
 | Стакан MOEX | `iss.moex.com/.../orderbook` | HTML-вход | ALGOPACK |
 | Binance / Bybit | `api.binance.com`, `api.bybit.com` | 451 / 403 | — |
 
