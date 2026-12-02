@@ -38,6 +38,29 @@ def _cfg() -> dict:
     return json.loads((ROOT / "config" / "app.json").read_text(encoding="utf-8"))
 
 
+def _alert_cloud_down(url: str, code: int) -> None:
+    """Облако молчит — сказать владельцу в Telegram, но не чаще раза в 2 часа."""
+    import json as _json
+    stamp = LOGS / "cloud_alert.json"
+    now = time.time()
+    last = 0.0
+    try:
+        last = float(_json.loads(stamp.read_text(encoding="utf-8")).get("ts", 0))
+    except (OSError, ValueError):
+        pass
+    if now - last < 7200:
+        return
+    try:
+        from tools.health import notify
+    except Exception:  # noqa: BLE001
+        return
+    text = "⚠️ бот в облаке не отвечает (HTTP " + str(code) + "): " + url + "/health"
+    text += chr(10) + "Проверьте панель Render и keepalive в GitHub Actions."
+    notify(text)
+    stamp.write_text(_json.dumps({"ts": now}), encoding="utf-8")
+
+
+
 def remote_health(url: str, timeout: float = 8.0) -> tuple[bool, int]:
     """Живость облачного бота: 200 на /health. ПК при этом может быть выключен."""
     import urllib.error
@@ -116,6 +139,8 @@ def check_once(fix: bool = True) -> list[str]:
     if cloud and cloud_url:
         ok, code = remote_health(cloud_url + "/health")
         events.append(f"бот (облако): {'ok' if ok else 'нет ответа ' + str(code)}")
+        if not ok:
+            _alert_cloud_down(cloud_url, code)
     elif bot_pid and alive(bot_pid):
         events.append(f"бот: жив (pid {bot_pid})")
     elif not fix:
