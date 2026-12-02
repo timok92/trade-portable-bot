@@ -11,8 +11,11 @@ class FakeAPI:
     def get_updates(self, offset=None, timeout=0):
         return [u for u in self.updates if offset is None or u["update_id"] >= offset]
 
-    def send(self, chat_id, text):
-        self.sent.append((chat_id, text))
+    def send(self, chat_id, text, reply_markup=None):
+        self.sent.append((chat_id, text, reply_markup))
+        return {"ok": True}
+
+    def answer_callback(self, callback_id, text=""):
         return {"ok": True}
 
 
@@ -66,6 +69,22 @@ def test_registry_dedup(tmp_path):
     registry.register("i1", "1.1", "local", path=path)
     items = registry.load(path)
     assert len(items) == 1 and items[0]["version"] == "1.1"
+
+
+def test_start_sends_inline_menu(tmp_path):
+    api = FakeAPI([upd(20, "/start", chat=1)])
+    BotRunner(api, allowed_ids=[1], root=tmp_path).poll_once()
+    chat, text, markup = api.sent[0]
+    assert chat == 1 and "Команды" in text
+    assert markup and markup["inline_keyboard"][0][0]["callback_data"].startswith("cmd:/")
+
+
+def test_menu_button_press_runs_command(tmp_path):
+    call = {"update_id": 30, "callback_query": {"id": "c1", "data": "cmd:/status",
+                                                "message": {"chat": {"id": 1}}}}
+    api = FakeAPI([call])
+    BotRunner(api, allowed_ids=[1], root=tmp_path).poll_once()
+    assert api.sent and "trade-portable" in api.sent[0][1]
 
 
 def test_runner_filters_and_replies(tmp_path):

@@ -17,7 +17,21 @@ def _status_text() -> str:
     return f"trade-portable v{cfg['version']} · режим paper · порт UI {cfg['ports']['ui']}"
 
 
+MENU = {
+    "inline_keyboard": [
+        [{"text": "Дашборд", "callback_data": "cmd:/status"},
+         {"text": "Цикл", "callback_data": "cmd:/cycle"}],
+        [{"text": "Обучение", "callback_data": "cmd:/learn"},
+         {"text": "Ставки", "callback_data": "cmd:/lines"}],
+        [{"text": "Защиты", "callback_data": "cmd:/protections"},
+         {"text": "Дрейф", "callback_data": "cmd:/drift"}],
+        [{"text": "Новости", "callback_data": "cmd:/news рынок"},
+         {"text": "Помощь", "callback_data": "cmd:/help"}],
+    ]
+}
+
 HELP = NL.join(["Команды:", "/status — версия и режим", "/cycle — прогнать paper-цикл",
+                "/learn — режим обучения", "/calib — калибровка", "/bet — журнал ставок",
                 "/news <запрос> — поиск по базе новостей (RAG)",
                 "/ai <вопрос> — спросить локальный мозг (с цитатами из базы)",
                 "/protections — срабатывания защит + A/B",
@@ -89,6 +103,16 @@ def handle(update: dict, root: Path | None = None) -> str | None:
     cmd = parts[0].split("@")[0].lower()
     if cmd in ("/start", "/help"):
         return HELP
+    if cmd == "/menu":
+        return "Меню ниже"
+    if cmd == "/calib":
+        path = base / "data" / "calibration.json"
+        if not path.exists():
+            return "Калибровки нет: откройте /calib в панели и нажмите «Пересчитать»."
+        data = json.loads(path.read_text(encoding="utf-8"))
+        runs = data.get("runs") or {}
+        return NL.join([f"калибровка {data.get('ts', '')[:16]}"] +
+                       [f"{k}: ECE {v.get('ece')} · Brier {v.get('brier')}" for k, v in runs.items()])
     if cmd == "/status":
         return _status_text()
     if cmd == "/cycle":

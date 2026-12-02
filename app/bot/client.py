@@ -31,6 +31,13 @@ class TelegramAPI:
     def drop_webhook(self) -> dict:
         return self._call("deleteWebhook", {"drop_pending_updates": False})
 
-    def send(self, chat_id: int, text: str) -> dict:
-        return self._call("sendMessage", {"chat_id": chat_id, "text": text[:4096],
-                                          "disable_web_page_preview": True})
+    def send(self, chat_id: int, text: str, reply_markup: dict | None = None) -> dict:
+        payload = {"chat_id": chat_id, "text": text[:4096],
+                   "disable_web_page_preview": True}
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
+        return self._call("sendMessage", payload)
+
+    def answer_callback(self, callback_id: str, text: str = "") -> dict:
+        return self._call("answerCallbackQuery", {"callback_query_id": callback_id,
+                                                  "text": text[:200]})

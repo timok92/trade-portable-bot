@@ -10,7 +10,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from app.bot import env as bot_env, registry
-from app.bot.handlers import handle
+from app.bot.handlers import MENU, handle
 from app.core.identity import Identity
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -44,6 +44,21 @@ class BotRunner:
         updates = self.api.get_updates(self.offset, timeout=0)
         for upd in updates:
             self.offset = upd["update_id"] + 1
+            # кнопки меню приходят как callback_query, а не как текст
+            call = upd.get("callback_query")
+            if call:
+                chat_id = (call.get("message") or {}).get("chat", {}).get("id")
+                if chat_id is None or (self.allowed and chat_id not in self.allowed):
+                    continue
+                text = (call.get("data") or "").removeprefix("cmd:")
+                reply = handle({"message": {"chat": {"id": chat_id}, "text": text}})
+                if reply:
+                    self.api.send(chat_id, reply)
+                try:
+                    self.api.answer_callback(call.get("id", ""))
+                except Exception:
+                    pass
+                continue
             chat_id = (upd.get("message") or {}).get("chat", {}).get("id")
             if chat_id is None:
                 continue
@@ -51,7 +66,9 @@ class BotRunner:
                 continue
             reply = handle(upd)
             if reply:
-                self.api.send(chat_id, reply)
+                is_start = (upd.get("message") or {}).get("text", "").split()[0].lower() in (
+                    "/start", "/menu")
+                self.api.send(chat_id, reply, MENU if is_start else None)
         if updates:
             self._save_offset(self.offset)
         return len(updates)

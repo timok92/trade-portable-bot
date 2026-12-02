@@ -5,6 +5,8 @@ import csv
 import html
 import io
 import json
+import secrets
+import time
 import math
 import os
 import socket
@@ -13,21 +15,29 @@ import sys
 import traceback
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from app.bet import journal as bets, lines
+from app.bet import journal as bets, lines, odds as betmath
 from app.core import killswitch
+from app.core.guard import Guard
+from app.core.identity import Identity
 from app.data import depth, store
+from app.learn import session as learn
+from app.learn import store as learn_store
+from app.memory import calibration
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = json.loads((ROOT / "config" / "app.json").read_text(encoding="utf-8"))
 VERSION = CONFIG["version"]
 STATE = ROOT / "data" / "state.json"
+GUARD = Guard(ROOT)              # пароль и политика попыток; подменяется в тестах
+SESSIONS: dict[str, float] = {}  # токен → момент истечения (12 ч)
+SESSION_TTL = 12 * 3600
 
 
 def _json(path: Path, default=None):
@@ -94,6 +104,45 @@ def status() -> dict:
             .isoformat(timespec="minutes")}
 
 
+def _redirect(handler, location: str, cookie: str = "") -> None:
+    handler.send_response(303)
+    handler.send_header("Location", location)
+    if cookie:
+        handler.send_header("Set-Cookie", cookie)
+    handler.send_header("Content-Length", "0")
+    handler.end_headers()
+
+
+def _cookies(handler) -> dict:
+    raw = handler.headers.get("Cookie") or ""
+    out = {}
+    for part in raw.split(";"):
+        if "=" in part:
+            key, value = part.strip().split("=", 1)
+            out[key] = value
+    return out
+
+
+def _authed(handler) -> bool:
+    return _session_ok(_cookies(handler).get("tp_sid", ""))
+
+
+def _new_session() -> str:
+    token = secrets.token_hex(16)
+    SESSIONS[token] = time.time() + SESSION_TTL
+    return token
+
+
+def _session_ok(token: str) -> bool:
+    expires = SESSIONS.get(token or "")
+    if not expires:
+        return False
+    if expires < time.time():
+        SESSIONS.pop(token, None)
+        return False
+    return True
+
+
 def _num(value, unit: str = "") -> str:
     return "нет данных" if value is None else f"{value}{unit}"
 
@@ -103,11 +152,13 @@ def _shell(title, active, body):
     links = [("/", "Дашборд"), ("/positions", "Позиции"), ("/journal", "Журнал"),
              ("/backtest", "Бэктест"), ("/strategies", "Стратегии"),
              ("/protections", "Защиты"), ("/control", "Управление"),
+             ("/learn", "Обучение"), ("/bet", "Ставки"), ("/calib", "Калибровка"),
              ("/risk", "Риск"), ("/drift", "Дрейф"), ("/dom", "Стакан"),
-             ("/news", "Новости"),
-             ("/ai", "AI-панель"),
-             ("/duel", "A/B"), ("/bets", "Ставки")]
+             ("/news", "Новости"), ("/ai", "AI-панель"), ("/duel", "A/B")]
     nav = "".join(f'<a class="{"on" if h == active else ""}" href="{h}">{n}</a>' for h, n in links)
+    nav += ('<form method="post" action="/logout" style="display:inline">'
+            '<button style="padding:6px 12px;border-radius:8px;border:1px solid oklch(30% .01 250);'
+            'background:none;color:inherit;font-size:14px">Выйти</button></form>')
     return f"""<!doctype html><html lang="ru"><meta charset="utf-8">
 <title>{title} — trade-portable</title><style>{CSS}</style>
 <main><h1>{title}</h1>
@@ -553,18 +604,161 @@ def page_duel() -> str:
     return _shell("A/B: champion и challenger", "/duel", body)
 
 
+def _form(action: str, fields: list[tuple[str, str, str]], submit: str) -> str:
+    inputs = "".join(
+        f'<label style="display:block;margin-bottom:10px">{html.escape(label)}<br>'
+        f'<input name="{name}" type="{kind}" {"required" if kind != "hidden" else ""} '
+        f'style="padding:8px;width:60%;background:oklch(18% .01 250);color:inherit;'
+        f'border:1px solid oklch(30% .01 250);border-radius:8px"></label>'
+        for label, name, kind in fields if kind != "hidden")
+    hidden = "".join(f'<input type="hidden" name="{n}" value="{html.escape(v)}">'
+                     for n, v, k in ((f[1], f[2], f[0]) for f in fields) if k == "hidden")
+    return (f'<form method="post" action="{action}" style="max-width:520px">{hidden}{inputs}'
+            f'<button style="padding:9px 18px;margin-top:6px">{submit}</button></form>')
+
+
+def page_setup(error: str = "") -> str:
+    body = ('<div class="sub">Первый запуск: задайте пароль администратора. Он хранится '
+            'только локально (PBKDF2, 200 000 итераций) и не восстанавливается — '
+            'сброс только с этого ПК. 5 неверных попыток — тревога в бот, 7 — блокировка.</div>')
+    if error:
+        body += f'<div class="empty">{html.escape(error)}</div>'
+    body += _form("/setup", [("Пароль (мин. 8 символов)", "password", "password"),
+                             ("Повтор", "repeat", "password")], "Задать пароль")
+    return _shell("Первый запуск", "/setup", body)
+
+
+def page_login(error: str = "", locked: bool = False) -> str:
+    if locked:
+        return _shell("Вход", "/login",
+                      '<div class="empty">Доступ заблокирован: 7 неверных попыток. '
+                      'Блокировка снимается только с этого ПК (data/security.json).</div>')
+    body = '<div class="sub">Вход администратора</div>'
+    if error:
+        body += f'<div class="empty">{html.escape(error)}</div>'
+    body += _form("/login", [("Пароль", "password", "password")], "Войти")
+    return _shell("Вход", "/login", body)
+
+
+def page_learn(answered: str = "") -> str:
+    items = learn.load_items(ROOT / "content" / "items.json")
+    db = ROOT / "data" / "learn.db"
+    reviews = learn_store.count_reviews("admin", path=db) if db.exists() else 0
+    body = f'<div class="sub">режим обучения · ответов всего: {reviews} · карточек в наборе: {len(items)}</div>'
+    if answered:
+        body += f'<div class="empty">{html.escape(answered)}</div>'
+    picked = learn.pick("admin", items, path=db) if items else []
+    if not picked:
+        return _shell("Обучение", "/learn",
+                      body + '<div class="empty">На сегодня всё: новых нет, просроченных нет.</div>')
+    item = picked[0]
+    body += f'<div class="card"><div class="k">вопрос</div><div style="margin-top:6px">{html.escape(item["q"])}</div></div>'
+    for i, option in enumerate(item["options"], start=1):
+        body += (f'<form method="post" action="/learn/answer" style="margin-top:8px">'
+                 f'<input type="hidden" name="item" value="{html.escape(item["id"])}">'
+                 f'<input type="hidden" name="rating" value="{3 if i == item.get("answer", 1) else 1}">'
+                 f'<button style="padding:8px 14px;width:100%;text-align:left">{i}) '
+                 f'{html.escape(option)}</button></form>')
+    body += ('<div class="sub" style="margin-top:12px">Верный ответ — карточка уходит на '
+             'SRS-повтор; неверный — возвращается раньше. Шаги и удержание — в профиле FSRS.</div>')
+    return _shell("Обучение", "/learn", body)
+
+
+def page_bet(message: str = "") -> str:
+    stats = bets.stats(ROOT / "data" / "bets.db")
+    body = f'''<div class="grid">
+<div class="card"><div class="k">Ставок в журнале</div><div class="v">{stats["n"]}</div></div>
+<div class="card"><div class="k">Рассчитано</div><div class="v">{stats["settled"]}</div></div>
+<div class="card"><div class="k">Побед</div><div class="v">{stats["wins"]}</div></div>
+<div class="card"><div class="k">CLV средний</div><div class="v">{stats["clv_mean"]}</div></div></div>'''
+    if message:
+        body += f'<div class="empty" style="margin-top:12px">{html.escape(message)}</div>'
+    body += '<div class="sub" style="margin-top:12px">Ставка (информационно, деньги не участвуют)</div>'
+    body += _form("/bet", [("Событие", "event", "text"), ("Коэффициент", "odds", "number"),
+                            ("Наша вероятность (0–1)", "fair", "number")], "Посчитать и записать")
+    body += ('<div class="sub" style="margin-top:10px">Гейт: EV ≥ +3 %, ставка = min(¼ Kelly, 2 % банка). '
+             'Маржа букмекера считается только по полной линии — в архиве `/bets` ниже.</div>')
+    line_sum = lines.summary()
+    if line_sum["total"]:
+        body += _table(lines.sample(5), ["league", "date", "match", "h", "d", "a", "book", "margin"])
+    body += '<div class="empty" style="margin-top:12px">18+. Деньги не участвуют: это журнал и математика.</div>'
+    return _shell("Ставки (paper)", "/bet", body)
+
+
+def page_calib(message: str = "") -> str:
+    data = _json(ROOT / "data" / "calibration.json", None)
+    if not data:
+        body = '<div class="empty">Прогона нет: нажмите «Пересчитать» или запустите tools/calibrate.py.</div>'
+    else:
+        rows = [{"сетап": k, "сделок": v.get("n_test"), "hit": v.get("hit_test"),
+                 "Brier": v.get("brier"), "ECE": v.get("ece"), "p": v.get("p_train")}
+                for k, v in (data.get("runs") or {}).items()]
+        body = (f'<div class="sub">прогон {data.get("ts", "")[:16]} · ECE ≤ 0,05 — '
+                'калибровка приемлема; больше — вероятности врёт</div>')
+        body += _table(rows, ["сетап", "сделок", "hit", "Brier", "ECE", "p"])
+    if message:
+        body += f'<div class="empty" style="margin-top:12px">{html.escape(message)}</div>'
+    body += ('<form method="post" action="/calib/run" style="margin-top:14px">'
+             '<button style="padding:9px 18px">Пересчитать на складе</button></form>')
+    body += ('<div class="sub" style="margin-top:10px">Калибровка — это не «подгонка под '
+             'прошлое»: p учится на прошлом, проверяется на будущем (walk-forward 60/40).</div>')
+    return _shell("Калибровка", "/calib", body)
+
+
 page = page_dashboard  # обратная совместимость
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        path = self.path.split("?")[0]
+        if path == "/api/ping":
+            body = b'{"ok": true}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        # Первый запуск: без пароля в приложение не попасть — только на /setup
+        if not GUARD.has_password():
+            if path != "/setup":
+                return _redirect(self, "/setup")
+            body = page_setup().encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if not _authed(self):
+            if path != "/login":
+                return _redirect(self, "/login")
+            body = page_login(locked=GUARD.is_locked()).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         routes = {"/": page_dashboard, "/positions": page_positions,
                   "/journal": page_journal, "/backtest": page_backtest,
                   "/strategies": page_strategies, "/protections": page_protections,
                   "/control": page_control, "/risk": page_risk, "/dom": page_dom,
                   "/why": page_why, "/news": page_news, "/drift": page_drift,
+                  "/learn": page_learn, "/bet": page_bet, "/calib": page_calib,
                   "/ai": page_ai,
                   "/duel": page_duel, "/bets": page_bets}
+        if path in ("/learn", "/bet", "/calib"):   # не startswith: "/bet" ловит "/bets"
+            params = parse_qs(urlparse(self.path).query)
+            msg = params.get("msg", [""])[0]
+            page_fn = {"/learn": page_learn, "/bet": page_bet, "/calib": page_calib}[path]
+            body = page_fn(msg).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path.startswith("/journal.csv"):
             body = journal_csv().encode("utf-8-sig")
             self.send_response(200)
@@ -616,6 +810,98 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        form = {k: v[0] for k, v in parse_qs(self.rfile.read(length).decode("utf-8")).items()}
+        path = self.path.split("?")[0]
+
+        if path == "/setup":
+            password, repeat = form.get("password", ""), form.get("repeat", "")
+            if len(password) < 8:
+                return self._html(page_setup("Пароль короче 8 символов"))
+            if password != repeat:
+                return self._html(page_setup("Пароли не совпадают"))
+            GUARD.set_password(password)
+            Identity(ROOT).ensure()
+            token = _new_session()
+            return _redirect(self, "/", f"tp_sid={token}; Path=/; HttpOnly; SameSite=Strict")
+
+        if path == "/login":
+            if GUARD.is_locked():
+                return self._html(page_login(locked=True))
+            res = GUARD.check(form.get("password", ""))
+            if res["action"] == "ok":
+                token = _new_session()
+                return _redirect(self, "/", f"tp_sid={token}; Path=/; HttpOnly; SameSite=Strict")
+            if res["action"] in ("block", "wipe"):
+                return self._html(page_login(locked=True))
+            if res["action"] == "alert":
+                self._alert_owner(res["attempts"])
+                return self._html(page_login(f"Неверный пароль. Попыток: {res['attempts']}. "
+                                             "При 7 доступ блокируется, в бот ушла тревога."))
+            return self._html(page_login(f"Неверный пароль. Попыток: {res['attempts']}."))
+
+        if not _authed(self):
+            return _redirect(self, "/login")
+
+        if path == "/logout":
+            SESSIONS.pop(_cookies(self).get("tp_sid", ""), None)
+            return _redirect(self, "/login", "tp_sid=; Path=/; Max-Age=0")
+
+        if path == "/learn/answer":
+            res = learn.answer("admin", form.get("item", ""), int(form.get("rating", "1")),
+                               path=ROOT / "data" / "learn.db")
+            label = "верно" if int(form.get("rating", "1")) >= 3 else "ошибка"
+            return _redirect(self, f"/learn?msg={label}")
+
+        if path == "/bet":
+            try:
+                event = form.get("event", "").strip()
+                odd = float(form.get("odds", "0"))
+                fair = float(form.get("fair", "0"))
+            except ValueError:
+                return _redirect(self, "/bet?msg=числа+не+распознаны")
+            if not event or not (1.01 <= odd <= 100) or not (0 < fair < 1):
+                return _redirect(self, "/bet?msg=проверьте+поля")
+            ev = betmath.ev(fair, odd)
+            stake = betmath.kelly_quarter(fair, odd)
+            if ev >= 0.03 and stake > 0:
+                bets.add(path=ROOT / "data" / "bets.db", event=event, odds=odd,
+                         fair_p=fair, ev=ev, stake=stake)
+                msg = f"записано: EV {ev:+.1%}, ставка {stake:.1%} банка"
+            else:
+                msg = f"не записано: EV {ev:+.1%} ниже порога +3 % или ставка нулевая"
+            return _redirect(self, "/bet?msg=" + quote(msg))
+
+        if path == "/calib/run":
+            import subprocess
+            import sys as _sys
+            subprocess.Popen([_sys.executable, str(ROOT / "tools" / "calibrate.py")],
+                             cwd=str(ROOT), stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+            return _redirect(self, "/calib?msg=" + quote("пересчёт запущен, обновите через минуту"))
+
+        return _redirect(self, "/")
+
+    def _html(self, text: str) -> None:
+        body = text.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _alert_owner(self, attempts: int) -> None:
+        try:
+            from app.bot import env as bot_env
+            from app.bot.client import TelegramAPI
+            token, ids = bot_env.token(), sorted(bot_env.allowed_ids())
+            if token and ids:
+                TelegramAPI(token).send(ids[0], f"⚠️ trade-portable: {attempts} неверных попыток "
+                                                f"входа. Следующие 2 — блокировка.")
+        except Exception:
+            pass
 
     def log_message(self, *args):
         pass

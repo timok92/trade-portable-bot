@@ -38,6 +38,12 @@ class Guard:
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         self.state_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
+    def has_password(self) -> bool:
+        return bool(self._load().get("hash"))
+
+    def is_locked(self) -> bool:
+        return bool(self._load().get("locked"))
+
     def set_password(self, password: str) -> None:
         data = self._load()
         new_salt = secrets.token_hex(8)

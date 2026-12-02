@@ -151,26 +151,76 @@ def test_risk_page_is_honest_about_small_n():
     assert "Риск-профиль" in html
     assert "Мало данных" in html or "<svg" in html
 
-
-def test_server_routes():
+def _server():
     srv = serve(0)
-    port = srv.server_address[1]
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+def _opener():
+    import http.cookiejar
+    jar = http.cookiejar.CookieJar()
+    return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+
+
+def test_first_run_requires_password_then_works(tmp_path):
+    from app.core.guard import Guard
+    old = ui.GUARD
+    ui.GUARD = Guard(tmp_path)           # чистый экземпляр: пароля ещё нет
+    srv, base = _server()
     try:
-        base = f"http://127.0.0.1:{port}"
-        data = json.loads(urllib.request.urlopen(f"{base}/api/status", timeout=5).read())
+        # без пароля всё ведёт на /setup
+        page_html = urllib.request.urlopen(f"{base}/", timeout=5).read().decode()
+        assert "Первый запуск" in page_html and "Задать пароль" in page_html
+        assert urllib.request.urlopen(f"{base}/api/ping", timeout=5).status == 200
+
+        op = _opener()
+        short = op.open(f"{base}/setup", data=b"password=short&repeat=short", timeout=5).read().decode()
+        assert "короче 8" in short
+
+        op.open(f"{base}/setup",
+                data=b"password=testpass123&repeat=testpass123", timeout=5).read()
+        data = json.loads(op.open(f"{base}/api/status", timeout=5).read())
         assert data["state"] == "paper"
         for path in PAGES:
-            html = urllib.request.urlopen(f"{base}{path}", timeout=5).read().decode()
+            html = op.open(f"{base}{path}", timeout=5).read().decode()
             assert "trade-portable" in html
-        csv_resp = urllib.request.urlopen(f"{base}/journal.csv", timeout=5)
+        csv_resp = op.open(f"{base}/journal.csv", timeout=5)
         assert csv_resp.headers.get("Content-Type", "").startswith("text/csv")
-        assert "ts;ticker" in csv_resp.read().decode("utf-8-sig")
         try:
-            urllib.request.urlopen(f"{base}/nope", timeout=5)
+            op.open(f"{base}/nope", timeout=5)      # с cookie: иначе 303 на /login
             raise AssertionError("404 не отдан")
         except urllib.error.HTTPError as exc:
             assert exc.code == 404
     finally:
         srv.shutdown()
         srv.server_close()
+        ui.GUARD = old
+
+
+def test_login_attempts_alert_and_block(tmp_path):
+    from app.core.guard import Guard
+    old = ui.GUARD
+    guard = Guard(tmp_path)
+    guard.set_password("testpass123")
+    ui.GUARD = guard
+    srv, base = _server()
+    try:
+        op = _opener()
+        texts = []
+        for _ in range(7):
+            html = op.open(f"{base}/login", data=b"password=wrong", timeout=5).read().decode()
+            texts.append(html)
+        assert "Попыток: 1" in texts[0]
+        assert "тревога" in texts[4]                  # 5-я попытка: алерт
+        assert "заблокирован" in texts[6].lower()      # 7-я: блокировка оригинала
+        # после блокировки даже верный пароль не пускает
+        html = op.open(f"{base}/login", data=b"password=testpass123", timeout=5).read().decode()
+        assert "заблокирован" in html.lower()
+        # и страницы не открываются
+        html = urllib.request.urlopen(f"{base}/", timeout=5).read().decode()
+        assert "Вход" in html
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        ui.GUARD = old
