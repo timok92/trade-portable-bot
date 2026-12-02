@@ -742,6 +742,16 @@ def page_login(error: str = "", locked: bool = False) -> str:
     return _shell("Вход", "/login", body)
 
 
+def page_password(message: str = "") -> str:
+    body = '<div class="sub">Смена пароля администратора (старый пароль обязателен)</div>'
+    if message:
+        body += f'<div class="empty">{html.escape(message)}</div>'
+    body += _form("/password", [("Текущий пароль", "current", "password"),
+                                ("Новый пароль (мин. 8)", "password", "password"),
+                                ("Повтор нового", "repeat", "password")], "Сменить пароль")
+    return _shell("Пароль", "/password", body)
+
+
 def page_learn(answered: str = "") -> str:
     items = learn.load_items(ROOT / "content" / "items.json")
     db = ROOT / "data" / "learn.db"
@@ -929,6 +939,15 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if path == "/password":
+            params = parse_qs(urlparse(self.path).query)
+            body = page_password(params.get("msg", [""])[0]).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path in ("/learn", "/bet", "/calib"):   # не startswith: "/bet" ловит "/bets"
             params = parse_qs(urlparse(self.path).query)
             msg = params.get("msg", [""])[0]
@@ -965,9 +984,9 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith("/api/status"):
             body = json.dumps(status(), ensure_ascii=False).encode()
             ctype = "application/json; charset=utf-8"
-        elif self.path in routes:
+        elif path in routes:            # path без ?query: иначе редирект с msg давал 404
             try:
-                body = routes[self.path]().encode()
+                body = routes[path]().encode()
             except Exception:
                 # панель не имеет права отдавать пустой ответ: причина видна и в UI, и в логе
                 err = traceback.format_exc()
@@ -1071,6 +1090,17 @@ class Handler(BaseHTTPRequestHandler):
             favorites.toggle(form.get("key", ""))
             return _redirect(self, "/events")
 
+        if path == "/password":
+            current, new, repeat = (form.get("current", ""), form.get("password", ""),
+                                    form.get("repeat", ""))
+            if len(new) < 8:
+                return self._html(page_password("Новый пароль короче 8 символов"))
+            if new != repeat:
+                return self._html(page_password("Новые пароли не совпадают"))
+            if not GUARD.check(current)["action"] == "ok":
+                return self._html(page_password("Текущий пароль неверный"))
+            GUARD.set_password(new)
+            return self._redirect_home()
         if path == "/learn/answer":
             res = learn.answer("admin", form.get("item", ""), int(form.get("rating", "1")),
                                path=ROOT / "data" / "learn.db")
@@ -1105,6 +1135,9 @@ class Handler(BaseHTTPRequestHandler):
             return _redirect(self, "/calib?msg=пересчёт запущен, обновите через минуту")
 
         return _redirect(self, "/")
+
+    def _redirect_home(self) -> None:
+        _redirect(self, "/?msg=пароль обновлён")
 
     def _send_html(self, body: bytes) -> None:
         self.send_response(200)

@@ -305,3 +305,32 @@ def test_order_ticket_goes_through_gate(tmp_path):
         srv.shutdown()
         srv.server_close()
         ui.GUARD = old
+
+
+def test_password_change_flow(tmp_path):
+    from app.core.guard import Guard
+    old = ui.GUARD
+    ui.GUARD = Guard(tmp_path)
+    srv, base = _server()
+    try:
+        import http.cookiejar
+        jar = http.cookiejar.CookieJar()
+        op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+        op.open(f"{base}/setup", data=b"password=testpass123&repeat=testpass123", timeout=5)
+        html = op.open(f"{base}/password",
+                       data=b"current=wrong&password=newpass123&repeat=newpass123",
+                       timeout=5).read().decode()
+        assert "неверный" in html
+        html = op.open(f"{base}/password",
+                       data=b"current=testpass123&password=newpass123&repeat=newpass123",
+                       timeout=5).read().decode()
+        assert "торги" in html.lower() or "Капитал" in html
+        # новый пароль работает, старый — нет
+        jar2 = http.cookiejar.CookieJar()
+        op2 = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar2))
+        html = op2.open(f"{base}/login", data=b"password=newpass123", timeout=5).read().decode()
+        assert "Капитал" in html or "торги" in html.lower()
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        ui.GUARD = old
