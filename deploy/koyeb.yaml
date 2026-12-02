@@ -1,0 +1,23 @@
+name: trade-portable-bot
+services:
+  - name: bot
+    type: web
+    instance_types:
+      - type: free
+    ports:
+      - port: 8080
+        protocol: http
+    routes:
+      - path: /
+        port: 8080
+    docker:
+      dockerfile: Dockerfile
+    health_checks:
+      - grace_period: 5
+        interval: 30
+        restart_threshold: 3
+        tcp:
+          port: 8080
+    env:
+      - key: BOT_WEBHOOK_SECRET
+        value: change-me
