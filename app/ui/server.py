@@ -51,6 +51,26 @@ def _json(path: Path, default=None):
         return default
 
 
+_BOT_HEALTH: dict[str, tuple[float, bool]] = {}
+
+
+def _cloud_bot_ok(url: str, ttl: float = 60.0) -> bool:
+    """Живость облачного бота по /health с кэшем: панель не должна ждать сеть."""
+    import time as _t
+    import urllib.request
+    hit = _BOT_HEALTH.get(url)
+    if hit and _t.time() - hit[0] < ttl:
+        return hit[1]
+    ok = False
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + "/health", timeout=5) as r:
+            ok = r.status == 200
+    except Exception:                        # noqa: BLE001 — сеть
+        ok = False
+    _BOT_HEALTH[url] = (_t.time(), ok)
+    return ok
+
+
 def _probe(port: int, host: str = "127.0.0.1", timeout: float = 0.2) -> bool:
     """Живой ли сервис на порту: TCP-коннект, без «на память»."""
     try:
@@ -249,13 +269,19 @@ def page_dashboard() -> str:
     st = _load_state() or {}
     acc = accounts.load()
     brain_ok = _probe(CONFIG["ports"]["brain"])
+    # В облачном режиме бот живёт на хостинге, локального pid-файла нет:
+    # проверяем его /health (кэш 60 с, чтобы панель не тормозила).
+    bot_cfg = (CONFIG.get("bot") or {})
     bot_ok = False
-    pid_file = ROOT / "logs" / "bot.pid"
-    if pid_file.exists():
-        try:
-            bot_ok = _pid_alive(int(pid_file.read_text(encoding="utf-8").strip()))
-        except ValueError:
-            bot_ok = False
+    if str(bot_cfg.get("mode", "local")).lower() == "cloud" and bot_cfg.get("url"):
+        bot_ok = _cloud_bot_ok(str(bot_cfg["url"]))
+    else:
+        pid_file = ROOT / "logs" / "bot.pid"
+        if pid_file.exists():
+            try:
+                bot_ok = _pid_alive(int(pid_file.read_text(encoding="utf-8").strip()))
+            except ValueError:
+                bot_ok = False
     return overview.render({
         "status": s, "state": st, "deposit": (CONFIG.get("paper") or {}).get("deposit", 100000),
         "max_trades": CONFIG["limits"]["max_trades_per_day"],
@@ -616,7 +642,8 @@ def page_terminal(ticker: str = "", note: str = "") -> str:
     return _shell("Терминал", "/terminal", body)
 
 
-def page_events(sid: str, league: str = "", stake: float | None = None) -> str:
+def page_events(sid: str, league: str = "", stake: float | None = None,
+                top: bool = False) -> str:
     rows, source = [], ""
     try:
         rows = liveodds.live_moneyline(20)
@@ -639,6 +666,9 @@ def page_events(sid: str, league: str = "", stake: float | None = None) -> str:
         moves_since = movement.since()
     except Exception:                       # noqa: BLE001
         moves, moves_since = [], ""
+    if top:
+        from app.bet.feed import is_top
+        rows = [r for r in rows if is_top(r.get("league", ""))]
     feed_events, live_rows = [], []
     try:
         from app.bet import feed as bet_feed
@@ -653,7 +683,7 @@ def page_events(sid: str, league: str = "", stake: float | None = None) -> str:
                                "coupon": legs, "total_odds": total,
                                "stake": stake, "payout": payout, "source": source,
                                "feed_events": feed_events, "live": live_rows,
-                               "moves": moves, "moves_since": moves_since})
+                               "moves": moves, "moves_since": moves_since, "top": top})
 
 
 def page_bets() -> str:
@@ -1385,7 +1415,8 @@ class Handler(BaseHTTPRequestHandler):
             sid = _cookies(self).get("tp_sid", "")
             # без общего каркаса страница шла без меню и стилей (дефект 03.12.2026)
             body = _shell("События", "/events",
-                          page_events(sid, params.get("league", [""])[0], stake)).encode()
+                          page_events(sid, params.get("league", [""])[0], stake,
+                                      top=params.get("top", [""])[0] == "1")).encode()
             self._send_html(body)
             return
         if path == "/dom" and "?" in self.path:

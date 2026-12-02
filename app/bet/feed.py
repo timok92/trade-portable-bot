@@ -79,3 +79,16 @@ def livescore(sport: str = "Soccer", timeout: float = 15.0) -> list[dict]:
             "time": (e.get("strEventTime") or "").strip(),
         })
     return rows
+
+
+# Топ-лиги: по ним фильтр «только главное», чтобы не листать экзотику.
+TOP_LEAGUES = (
+    "Serie A", "Premier League", "La Liga", "Bundesliga", "Ligue 1",
+    "Champions League", "Europa League", "Conference League",
+    "Российская Премьер-Лига", "UEFA Nations League", "World Cup",
+)
+
+
+def is_top(league: str) -> bool:
+    low = (league or "").lower()
+    return any(t.lower() in low for t in TOP_LEAGUES)

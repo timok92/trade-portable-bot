@@ -25,3 +25,18 @@ def test_movement_custom_threshold(tmp_path):
     movement.observe([{"home": "A", "away": "B", "odds": [2.0]}], path=snap)
     moves = movement.observe([{"home": "A", "away": "B", "odds": [1.9]}], path=snap, threshold=1.0)
     assert moves and moves[0]["pct"] < 0
+
+
+def test_oddsapi_without_key_is_honest(monkeypatch):
+    from app.bet import oddsapi
+    monkeypatch.delenv("ODDS_API_KEY", raising=False)
+    ok, why = oddsapi.available()
+    assert ok is False and "ключ" in why
+    assert oddsapi.odds() == [] and oddsapi.sports() == []
+
+
+def test_top_leagues_filter():
+    from app.bet.feed import is_top
+    assert is_top("Italy - Serie A") is True
+    assert is_top("Champions League") is True
+    assert is_top("Brazil - Serie B") is False

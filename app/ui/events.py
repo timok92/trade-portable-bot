@@ -27,7 +27,9 @@ def render(ctx: dict) -> str:
     total = ctx.get("total_odds") or 0.0
 
     leagues = sorted({e["league"] for e in events if e.get("league")})
-    chips = ['<a class="pill" href="/events">все</a>'] + [
+    top_on = bool(ctx.get("top"))
+    chips = [f'<a class="pill{" ok" if top_on else ""}" href="/events?top=1">топ-лиги</a>',
+             '<a class="pill" href="/events">все</a>'] + [
         f'<a class="pill{" ok" if league_filter == lg else ""}" '
         f'href="/events?league={html.escape(lg)}">{html.escape(lg)}</a>' for lg in leagues[:8]]
 
