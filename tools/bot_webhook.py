@@ -48,17 +48,22 @@ def path_ok(path: str, headers) -> bool:
     return False
 
 
-def check_alerts() -> int:
-    """Проверка алертов при пинге /health: бот живёт на бесплатном плане без таймеров."""
+def check_alerts() -> dict:
+    """Проверка алертов при пинге /health: отдаёт счётчики, чтобы было видно, что происходит."""
+    info = {"total": 0, "fired": 0, "quotes": 0, "error": ""}
     try:
         from app.bot import alerts as bot_alerts
         from app.data import moex_catalog
+        rows = bot_alerts.rows()
+        info["total"] = len(rows)
         quotes = moex_catalog.quotes()
+        info["quotes"] = len([k for k in quotes if not k.startswith("_")])
         fired = bot_alerts.check(quotes)
+        info["fired"] = len(fired)
         token = bot_env.token()
         ids = sorted(bot_env.allowed_ids())
         if not (token and ids):
-            return 0
+            return info
         import urllib.request
         for row in fired:
             body = json.dumps({"chat_id": ids[0], "text": bot_alerts.text_for(row),
@@ -69,9 +74,9 @@ def check_alerts() -> int:
                 urllib.request.urlopen(req, timeout=15).read()
             except Exception:                                  # noqa: BLE001
                 pass
-        return len(fired)
-    except Exception:                                          # noqa: BLE001
-        return 0
+    except Exception as exc:                                   # noqa: BLE001
+        info["error"] = type(exc).__name__ + ": " + str(exc)[:80]
+    return info
 
 
 def set_commands() -> None:
@@ -145,9 +150,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):                                   # noqa: N802
         if self.path.startswith("/health"):
-            fired = check_alerts()
+            info = check_alerts()
             return self._send(200, json.dumps({"ok": True, "mode": "webhook",
-                                               "alerts_fired": fired}))
+                                               "alerts_fired": info["fired"],
+                                               "alerts": info}))
         self._send(404, "{}")
 
     def do_POST(self):                                  # noqa: N802
