@@ -83,6 +83,16 @@ def render(ctx: dict) -> str:
     payout_html = (f'<div class="sub" style="margin-top:8px">выплата при {ctx.get("stake")}: '
                    f'<b>{payout}</b></div>' if payout else "")
 
+    moves = ctx.get("moves") or []
+    moves_html = ""
+    if moves:
+        chips = "".join(
+            f'<span class="pill {'crit' if m["pct"] < 0 else 'ok'}">'
+            f'{html.escape(m["event"])} · {m["outcome"]} {m["from"]}→{m["to"]} '
+            f'({m["pct"]:+.1f}%)</span> ' for m in moves[:6])
+        moves_html = (f'<div class="sub" style="margin:6px 0">движение линии с прошлого снимка '
+                      f'({html.escape(ctx.get("moves_since") or "")}):</div>'
+                      f'<div style="margin-bottom:10px">{chips}</div>')
     src = ctx.get("source") or ""
     head = f'<div class="sub">источник: {html.escape(src)}</div>' if src else ""
 
@@ -120,7 +130,7 @@ def render(ctx: dict) -> str:
                      '<div class="k">События и трансляции</div>'
                      '<div class="sub">TheSportsDB · без ключа · кэш 10 минут</div>'
                      + "".join(blocks) + '</div>')
-    return (head + '<div class="strip">' + "".join(chips) + '</div>'
+    return (head + moves_html + '<div class="strip">' + "".join(chips) + '</div>'
             '<div class="grid" style="grid-template-columns:1fr 320px;align-items:start">'
             f'<div>{"".join(cards) or "<div class=\'empty\'>Событий нет: источник не ответил.</div>"}</div>'
             '<div class="card"><div class="k">Купон</div>'

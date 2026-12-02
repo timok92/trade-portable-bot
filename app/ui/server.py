@@ -632,6 +632,13 @@ def page_events(sid: str, league: str = "", stake: float | None = None) -> str:
             source = "архив football-data (live недоступен)"
         except Exception:
             rows = []
+    moves, moves_since = [], ""
+    try:
+        from app.bet import movement
+        moves = movement.observe(rows)
+        moves_since = movement.since()
+    except Exception:                       # noqa: BLE001
+        moves, moves_since = [], ""
     feed_events, live_rows = [], []
     try:
         from app.bet import feed as bet_feed
@@ -645,7 +652,8 @@ def page_events(sid: str, league: str = "", stake: float | None = None) -> str:
     return events_view.render({"events": rows, "league": league, "sid": sid,
                                "coupon": legs, "total_odds": total,
                                "stake": stake, "payout": payout, "source": source,
-                               "feed_events": feed_events, "live": live_rows})
+                               "feed_events": feed_events, "live": live_rows,
+                               "moves": moves, "moves_since": moves_since})
 
 
 def page_bets() -> str:
@@ -1375,7 +1383,9 @@ class Handler(BaseHTTPRequestHandler):
             stake_raw = params.get("stake", [""])[0]
             stake = float(stake_raw) if stake_raw.replace(".", "", 1).isdigit() else None
             sid = _cookies(self).get("tp_sid", "")
-            body = page_events(sid, params.get("league", [""])[0], stake).encode()
+            # без общего каркаса страница шла без меню и стилей (дефект 03.12.2026)
+            body = _shell("События", "/events",
+                          page_events(sid, params.get("league", [""])[0], stake)).encode()
             self._send_html(body)
             return
         if path == "/dom" and "?" in self.path:

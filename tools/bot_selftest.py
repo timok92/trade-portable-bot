@@ -77,7 +77,7 @@ def run() -> int:
 
         # команды-маршруты: текст команды должен отвечать, а не теряться (был мёртвый /settings)
         for cmd in ("/status", "/settings", "/quotes", "/alerts", "/news", "/portfolio", "/paper",
-                    "/stats", "/export", "/id", "/backup", "/events"):
+                    "/stats", "/export", "/id", "/backup", "/events", "/moves"):
             reply = handlers.handle(_upd(cmd), root=base)
             text = reply.get("text") if isinstance(reply, dict) else (reply or "")
             check(f"команда {cmd} отвечает", len((text or "").strip()) > 10)

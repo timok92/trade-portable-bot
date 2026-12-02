@@ -140,7 +140,13 @@ def render(ctx: dict) -> str:
              + line("Данные", bool(status.get("data_rows")), "склад читается", "склад пуст"))
 
     cur_range = ("{} … {}".format(min(curve), curve[-1])) if curve else "нет точек"
-    css = sample_css() + LEFT_CSS
+    # Общий LEFT_CSS делает сайдбар fixed — это для страниц сервера с .content.
+    # На «Обзоре» раскладка flex, поэтому возвращаем сайдбар в поток, иначе он
+    # наезжает на карточки (дефект 03.12.2026).
+    css = (LEFT_CSS + sample_css()
+           + ".layout>nav.sidebar{position:static !important;width:212px !important;"
+             "height:auto !important;top:auto !important;bottom:auto !important}"
+             "#sideChk:checked ~ nav.sidebar{display:none !important}")
     return f"""<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="app" content="trade-portable">

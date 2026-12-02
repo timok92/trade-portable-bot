@@ -26,6 +26,7 @@ TECH = NL.join(["", "<b>Технические команды</b>",
                 "/bet, /bets — журнал ставок (paper)", "/learn — режим обучения",
                 "/instances — экземпляры",
                 "/events — события дня и кэфы (Pinnacle/TheSportsDB)",
+                "/moves — движение линии с прошлого снимка",
                 "/stats — итоги журнала (win rate, P&L)", "/export — журнал в CSV",
                 "/backup — копия данных проекта", "/id — chat id и id экземпляра",
                 "/delete, /wipe, /update, /patch — обслуживание (с кодом)"])
@@ -375,6 +376,8 @@ def _legacy(update: dict, root: Path | None = None) -> str | None:
         return f"Записей в журнале: {len(rows)}" if rows else "Журнал пуст."
     if cmd == "/events":
         return _events_reply()
+    if cmd == "/moves":
+        return _moves_reply()
     if cmd == "/stats":
         return _stats(base)
     if cmd == "/export":
@@ -419,6 +422,26 @@ def _events_reply() -> dict:
         pass
     lines.append("")
     lines.append("<i>черновик для анализа, не ставка; 18+</i>")
+    return {"text": NL.join(lines), "markup": ui.main_kb()}
+
+
+def _moves_reply() -> dict:
+    """Движение линии: что изменилось с прошлого снимка сильнее 4 %."""
+    try:
+        from app.bet import liveodds, movement
+        rows = liveodds.live_moneyline(40)
+        moves = movement.observe(rows)
+        since = movement.since()
+    except Exception:                                     # noqa: BLE001
+        return {"text": "линии недоступны — источник не ответил", "markup": ui.main_kb()}
+    if not moves:
+        return {"text": "Движения сильнее 4 % нет. Снимок обновлён — /moves через пару минут "
+                        "покажет разницу.", "markup": ui.main_kb()}
+    lines = ["<b>Движение линии</b>", f"<i>с прошлого снимка ({since}), порог 4 %</i>"]
+    for m in moves[:8]:
+        arrow = "▼" if m["pct"] < 0 else "▲"
+        lines.append(f"{arrow} {m['event']} · {m['outcome']}: {m['from']} → {m['to']} "
+                     f"({m['pct']:+.1f}%)")
     return {"text": NL.join(lines), "markup": ui.main_kb()}
 
 

@@ -41,6 +41,18 @@ def close(bet_id: int, close_odds: float, close_fair: float, result: str, path: 
     conn.commit()
 
 
+def set_close(bet_id: int, close_odds: float, close_fair: float, path: Path = DB) -> None:
+    """Заполняет закрывающий кэф и CLV, не выдумывая результат ставки."""
+    from app.bet.odds import clv as clv_calc
+    conn = _conn(path)
+    row = conn.execute("SELECT odds FROM bets WHERE id=?", (bet_id,)).fetchone()
+    if not row:
+        return
+    conn.execute("UPDATE bets SET close_odds=?, close_fair=?, clv=? WHERE id=?",
+                 (close_odds, close_fair, clv_calc(row[0], close_fair), bet_id))
+    conn.commit()
+
+
 def stats(path: Path = DB) -> dict:
     conn = _conn(path)
     rows = conn.execute("SELECT ev, stake, clv, result FROM bets").fetchall()
