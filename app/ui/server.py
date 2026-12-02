@@ -176,6 +176,53 @@ def _capital_line() -> str:
             f'<a href="/settings?tab=trade">настроить</a></div>')
 
 
+_LEFT_CSS = """
+.sidebar{position:fixed;left:0;top:0;bottom:0;width:208px;overflow:auto;
+  background:oklch(20% .01 250);border-right:1px solid oklch(30% .01 250);padding:44px 0 12px}
+.sidebar .navgroup{display:flex;flex-direction:column;gap:2px;margin-bottom:10px}
+.sidebar .navlabel{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;
+  color:oklch(55% .01 250);padding:6px 14px 2px}
+.sidebar a{display:block;padding:6px 14px;color:inherit;text-decoration:none;
+  font-size:13.5px;border:none;border-radius:0;background:none}
+.sidebar a:hover{background:oklch(26% .01 250)}
+.sidebar a.on{background:oklch(28% .01 250);font-weight:600}
+.content{margin-left:208px;padding:16px 24px}
+#sideChk:checked ~ .sidebar{display:none}
+#sideChk:checked ~ .content{margin-left:0}
+.sideToggle{position:fixed;top:8px;left:10px;z-index:80;background:oklch(25% .01 250);
+  border:1px solid oklch(35% .01 250);color:inherit;border-radius:8px;padding:3px 9px;
+  cursor:pointer;font-size:13px}
+#gstripChk:checked ~ .gstrip{display:none}
+"""
+
+
+def _sidebar_html(active: str) -> str:
+    groups = [
+        ("Обзор", [("/", "Обзор"), ("/chart", "Терминал")]),
+        ("Анализ", [("/dom", "Стакан/лента"), ("/drift", "Дрейф"),
+                    ("/risk", "Риск"), ("/ai", "AI")]),
+        ("Торговля", [("/positions", "Позиции"), ("/journal", "Журнал"),
+                      ("/backtest", "Бэктест"), ("/protections", "Защиты"),
+                      ("/strategies", "Профили"), ("/duel", "A/B")]),
+        ("Ставки", [("/events", "События"), ("/bet", "Ставки и линия")]),
+        ("Обучение", [("/learn", "Обучение"), ("/calib", "Калибровка")]),
+        ("Управление", [("/settings", "Настройки"), ("/control", "Состояние")]),
+    ]
+    nav = ""
+    for label, items in groups:
+        nav += f'<div class="navgroup"><span class="navlabel">{label}</span>'
+        nav += "".join(
+            f'<a class="{"on" if href == active else ""}" href="{href}">{name}</a>'
+            for href, name in items)
+        nav += "</div>"
+    nav += ('<div class="navgroup"><span class="navlabel">Сессия</span>'
+            '<form method="post" action="/logout">'
+            '<button style="display:block;width:100%;text-align:left;padding:6px 14px;'
+            'background:none;border:none;color:oklch(70% .15 25);cursor:pointer;font-size:13.5px">'
+            'Выйти</button></form></div>')
+    return f'<nav class="sidebar" id="side">{nav}</nav>'
+
+
 def _shell(title, active, body):
     s = status()
     stop_now = s["stop"]
@@ -189,32 +236,15 @@ def _shell(title, active, body):
             pass
     data_now = dash.msk(s["data_ts"]) if s.get("data_ts") else "нет"
     checked_now = dash.msk(s.get("checked"))
-    groups = [
-        ("Обзор", [("/", "Дашборд"), ("/chart", "Терминал")]),
-        ("Анализ", [("/dom", "Стакан/лента"), ("/drift", "Дрейф"),
-                    ("/risk", "Риск"), ("/ai", "AI")]),
-        ("Торговля", [("/positions", "Позиции"), ("/journal", "Журнал"),
-                      ("/backtest", "Бэктест"), ("/protections", "Защиты"),
-                      ("/strategies", "Профили"), ("/duel", "A/B")]),
-        ("Ставки", [("/events", "События"), ("/bet", "Ставки и линия")]),
-        ("Обучение", [("/learn", "Карточки"), ("/calib", "Калибровка")]),
-        ("Управление", [("/control", "Состояние"), ("/settings", "Настройки")]),
-    ]
-    nav = "".join(
-        f'<div class="navgroup"><span class="navlabel">{label}</span>' + "".join(
-            f'<a class="{"on" if href == active else ""}" href="{href}">{name}</a>'
-            for href, name in items) + '</div>'
-        for label, items in groups)
-    nav += ('<form method="post" action="/logout" style="display:inline">'
-            '<button style="padding:6px 12px;border-radius:8px;border:1px solid oklch(30% .01 250);'
-            'background:none;color:inherit;font-size:14px">Выйти</button></form>')
     return f"""<!doctype html><html lang="ru"><meta charset="utf-8">
-<title>{title} — trade-portable</title><style>{CSS}</style>
-<main><h1>{title}</h1>
+<title>{title} — trade-portable</title><style>{CSS}{_LEFT_CSS}</style>
+<input type="checkbox" id="sideChk" hidden>
+<label class="sideToggle" for="sideChk" title="Свернуть/развернуть меню">☰</label>
+{_sidebar_html(active)}
+<main class="content">
+<h1>{title}</h1>
 <input type="checkbox" id="gstripChk" hidden>
-<label for="gstripChk" title="Свернуть/развернуть панель состояния" style="display:inline-block;
-  margin:0 0 8px;padding:3px 9px;border:1px solid var(--line);border-radius:8px;cursor:pointer;
-  font-size:12px">▾ статусы</label>
+<label for="gstripChk" class="pill" style="cursor:pointer;margin-bottom:8px">▾ статусы</label>
 <div class="gstrip">
   <span class="pill {'crit' if stop_now else 'ok'}">торги: {'ОСТАНОВЛЕНЫ' if stop_now else 'разрешены'}</span>
   <span class="pill">мозг: {brain_now}</span>
@@ -222,23 +252,21 @@ def _shell(title, active, body):
   <span class="pill">данные: {data_now}</span>
   <span class="pill">сводка: {checked_now}</span>
 </div>
-<style>.gstrip{{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}}
-#gstripChk:checked ~ .gstrip{{display:none}}</style>
 {_capital_line()}
-<input type="checkbox" id="sideChk" hidden>
-<label for="sideChk" title="Свернуть/развернуть меню" style="display:inline-block;
-  margin:0 0 10px;padding:4px 10px;border:1px solid var(--line);border-radius:8px;
-  cursor:pointer;font-size:13px">☰ меню</label>
-<div class="side" id="side"><nav>{nav}</nav></div>
-<style>#sideChk:checked ~ .side{{display:none}}</style>{body}</main>
-<script>
-document.addEventListener('keydown', function (e) {{
-  if (!e.altKey) return;
-  const links = document.querySelectorAll('nav a');
-  const idx = parseInt(e.key, 10) - 1;
-  if (idx >= 0 && idx < links.length) {{ e.preventDefault(); window.location = links[idx].getAttribute('href'); }}
-}});
-</script></html>"""
+{body}</main></html>"""
+
+
+def _capital_line() -> str:
+    """Капитал на каждой странице: тестовый и реальный раздельно, с переходом в настройки."""
+    acc = accounts.load()
+    paper = (_load_state() or {}).get("equity")
+    real = acc["real"]
+    real_txt = ("не подключён" if not real["connected"]
+                else f"{real['balance']:,.0f} {real['currency']}".replace(",", " "))
+    paper_txt = "нет данных" if paper is None else f"{paper:,.0f}".replace(",", " ")
+    return (f'<div class="sub" style="margin:-4px 0 10px">капитал paper: <b>{paper_txt}</b> · '
+            f'реальный: <b>{html.escape(real_txt)}</b> · '
+            f'<a href="/settings?tab=trade">настроить</a></div>')
 
 
 def page_dashboard() -> str:
