@@ -24,7 +24,8 @@ if str(_ROOT) not in sys.path:
 
 from app.bet import coupon, favorites, journal as bets, lines, liveodds, markets, odds as betmath
 from app.core import killswitch
-from app.ui import authviews, dash, events as events_view, terminal
+from app.ui import authviews, chartview, dash, events as events_view, terminal
+from app.core import ui_state
 from app.core.guard import Guard
 from app.core.identity import Identity
 from app.data import depth, okx, store, tape
@@ -160,7 +161,7 @@ def _num(value, unit: str = "") -> str:
 def _shell(title, active, body):
     s = status()
     groups = [
-        ("Обзор", [("/", "Дашборд")]),
+        ("Обзор", [("/", "Дашборд"), ("/chart", "График")]),
         ("Анализ", [("/terminal", "Терминал"), ("/dom", "Стакан/лента"), ("/news", "Новости"),
                     ("/drift", "Дрейф"), ("/risk", "Риск"), ("/ai", "AI")]),
         ("Торговля", [("/positions", "Позиции"), ("/journal", "Журнал"),
@@ -469,6 +470,61 @@ def journal_csv() -> str:
         writer.writerow([row.get("ts", ""), row.get("ticker", ""), row.get("p", ""),
                          row.get("outcome", ""), row.get("note", "")])
     return buf.getvalue()
+
+
+def page_chart(ticker: str = "", tf: str = "") -> str:
+    prefs = ui_state.load()
+    symbol = (ticker or prefs["symbol"]).upper()
+    tf = tf or prefs["tf"]
+    try:
+        rows = chartview.bars(symbol, tf, 300)
+    except Exception:
+        rows = []
+    if ticker or tf:
+        prefs = ui_state.save({"symbol": symbol, "tf": tf})
+    market_cfg = CONFIG.get("terminal") or {}
+    items = ([{"sym": s, "market": "stock"} for s in market_cfg.get("stocks", CONFIG["tickers"])]
+             + [{"sym": s, "market": "futures"} for s in market_cfg.get("futures", [])]
+             + [{"sym": s, "market": "crypto"} for s in market_cfg.get("crypto", [])])
+    dom = ""
+    if "-" in symbol:
+        try:
+            book = depth.fetch(symbol, 10)
+            rows_html = "".join(
+                f"<div class='domrow ask' data-price='{p}' data-side='sell'>"
+                f"<span>{p}</span><span>{v}</span></div>" for p, v in book["asks"][::-1])
+            rows_html += "".join(
+                f"<div class='domrow bid' data-price='{p}' data-side='buy'>"
+                f"<span>{p}</span><span>{v}</span></div>" for p, v in book["bids"])
+            dom = (rows_html + f"<div class='muted' style='margin-top:6px'>спред "
+                   f"{book['spread_bp']} б.п. · клик по строке — цена в заявку</div>")
+        except depth.DepthError as exc:
+            dom = f"<div class='empty'>{html.escape(str(exc))}</div>"
+    elif symbol in CONFIG["tickers"]:
+        try:
+            trades = tape.trades(symbol, limit=10)
+            dom = "".join(
+                f"<div class='domrow {'bid' if r['side'].upper().startswith('B') else 'ask'}'>"
+                f"<span>{r['time']}</span><span>{r['price']} × {r['qty']}</span></div>"
+                for r in reversed(trades)) or                 "<div class='muted'>Лента пуста: рынок закрыт (ISS отдаёт текущую сессию).</div>"
+        except Exception:
+            dom = "<div class='empty'>Лента недоступна: ISS не ответил.</div>"
+    st = _load_state() or {}
+    log_tail = ""
+    try:
+        log_file = ROOT / "logs" / "watchdog.log"
+        if log_file.exists():
+            log_tail = "".join(log_file.read_text(encoding="utf-8").splitlines()[-6:])
+    except OSError:
+        pass
+    body = chartview.render({
+        "symbol": symbol, "tf": tf, "rows": rows, "prefs": prefs,
+        "watch": chartview.watch_rows(items), "dom": dom,
+        "positions": st.get("positions") or [], "journal": st.get("journal") or [],
+        "log": log_tail, "trading": "ОСТАНОВЛЕНЫ" if killswitch.stopped() else "разрешены",
+        "data_time": dash.msk(rows[-1].get("time")) if rows else "",
+        "futures": symbol.upper() in (market_cfg.get("futures") or [])})
+    return _shell("График", "/chart", body)
 
 
 def page_terminal(ticker: str = "", note: str = "") -> str:
@@ -872,6 +928,30 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if path.startswith("/api/") and _authed(self):
+            qs = parse_qs(urlparse(self.path).query)
+            symbol = (qs.get("symbol", [""])[0] or "").upper()
+            if path == "/api/status":
+                return self._json(status())
+            if path == "/api/bars":
+                try:
+                    payload = chartview.bars(symbol, qs.get("tf", ["1"])[0], 300)
+                except Exception:
+                    payload = []
+                return self._json(payload)
+            if path == "/api/marks":
+                try:
+                    bars = chartview.bars(symbol, qs.get("tf", ["1"])[0], 300)
+                    payload = chartview.marker_times((_load_state() or {}).get("journal") or [], bars)
+                except Exception:
+                    payload = []
+                return self._json(payload)
+            if path == "/api/depth":
+                try:
+                    return self._json(depth.fetch(symbol or
+                                                  (CONFIG.get("dom") or {}).get("pair", "XBTUSD"), 10))
+                except depth.DepthError:
+                    return self._json({"bids": [], "asks": [], "note": "нет источника"})
         if path == "/api/ind" and _authed(self):
             qs = parse_qs(urlparse(self.path).query)
             symbol = (qs.get("symbol", [""])[0] or "").upper()
@@ -949,6 +1029,11 @@ class Handler(BaseHTTPRequestHandler):
                   "/learn": page_learn, "/bet": page_bet, "/calib": page_calib,
                   "/ai": page_ai,
                   "/duel": page_duel, "/bets": page_bets}
+        if path == "/chart":
+            params = parse_qs(urlparse(self.path).query)
+            body = page_chart(params.get("t", [""])[0], params.get("tf", [""])[0]).encode()
+            self._send_html(body)
+            return
         if path == "/terminal":
             params = parse_qs(urlparse(self.path).query)
             body = page_terminal(params.get("t", [""])[0], params.get("msg", [""])[0]).encode()
@@ -971,6 +1056,44 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if path.startswith("/api/") and _authed(self):
+            if path == "/api/line":
+                ui_state.add_line(float(data.get("price", 0)), data.get("symbol", ""))
+                return self._json({"ok": True})
+            if path == "/api/line/clear":
+                ui_state.clear_lines(data.get("symbol", ""))
+                return self._json({"ok": True})
+            if path == "/api/alert":
+                ui_state.add_alert(data.get("symbol", ""), float(data.get("price", 0)),
+                                   data.get("dir", "above"))
+                return self._json({"ok": True})
+            if path == "/api/prefs":
+                return self._json(ui_state.save({k: v for k, v in data.items() if k in ui_state.DEFAULTS}))
+            if path == "/api/trade":
+                st = _load_state() or {}
+                price = float(data.get("price") or 0)
+                stop = float(data.get("stop") or 0)
+                target = float(data.get("target") or 0)
+                qty = float(data.get("qty") or 0)
+                if not (price and stop and target):
+                    return self._json({"verdict": "FAIL", "reasons": ["нужны цена, стоп и цель"]})
+                order = {"ticker": data.get("symbol", ""), "entry": price, "stop": stop,
+                         "target": target, "p": float(data.get("p") or 0.6), "odd": 0.0}
+                verdict = terminal.check_order(order, {
+                    "rr_min": CONFIG["limits"]["rr_min"],
+                    "trades_today": st.get("trades_today") or 0,
+                    "drawdown_pct": st.get("drawdown_pct") or 0.0, "losses_today": 0,
+                    "session_used": 0.0, "stops_in_window": 0, "cooldown": False})
+                if verdict["verdict"] == "PASS":
+                    ui_state.add_intent({"symbol": order["ticker"], "side": data.get("side", "buy"),
+                                         "price": price, "qty": qty, "stop": stop, "target": target})
+                return self._json(verdict)
+            if path == "/api/cancel_all":
+                return self._json({"cleared": ui_state.clear_intents()})
+            return self._json({"ok": False, "error": "неизвестный api"})
+        if path == "/line/remove":
+            ui_state.remove_line(form.get("symbol", ""), float(form.get("price", "0") or 0))
+            return _redirect(self, "/chart?t=" + form.get("symbol", ""))
         if path == "/password":
             params = parse_qs(urlparse(self.path).query)
             body = page_password(params.get("msg", [""])[0]).encode()
@@ -1045,7 +1168,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
-        form = {k: v[0] for k, v in parse_qs(self.rfile.read(length).decode("utf-8")).items()}
+        raw = self.rfile.read(length).decode("utf-8") if length else ""
+        is_json = "application/json" in (self.headers.get("Content-Type") or "")
+        try:
+            data = json.loads(raw) if (is_json and raw) else {}
+        except json.JSONDecodeError:
+            data = {}
+        form = {k: v[0] for k, v in parse_qs(raw).items()} if not is_json else {}
         path = self.path.split("?")[0]
 
         if path == "/setup":
@@ -1129,6 +1258,44 @@ class Handler(BaseHTTPRequestHandler):
             favorites.toggle(form.get("key", ""))
             return _redirect(self, "/events")
 
+        if path.startswith("/api/") and _authed(self):
+            if path == "/api/line":
+                ui_state.add_line(float(data.get("price", 0)), data.get("symbol", ""))
+                return self._json({"ok": True})
+            if path == "/api/line/clear":
+                ui_state.clear_lines(data.get("symbol", ""))
+                return self._json({"ok": True})
+            if path == "/api/alert":
+                ui_state.add_alert(data.get("symbol", ""), float(data.get("price", 0)),
+                                   data.get("dir", "above"))
+                return self._json({"ok": True})
+            if path == "/api/prefs":
+                return self._json(ui_state.save({k: v for k, v in data.items() if k in ui_state.DEFAULTS}))
+            if path == "/api/trade":
+                st = _load_state() or {}
+                price = float(data.get("price") or 0)
+                stop = float(data.get("stop") or 0)
+                target = float(data.get("target") or 0)
+                qty = float(data.get("qty") or 0)
+                if not (price and stop and target):
+                    return self._json({"verdict": "FAIL", "reasons": ["нужны цена, стоп и цель"]})
+                order = {"ticker": data.get("symbol", ""), "entry": price, "stop": stop,
+                         "target": target, "p": float(data.get("p") or 0.6), "odd": 0.0}
+                verdict = terminal.check_order(order, {
+                    "rr_min": CONFIG["limits"]["rr_min"],
+                    "trades_today": st.get("trades_today") or 0,
+                    "drawdown_pct": st.get("drawdown_pct") or 0.0, "losses_today": 0,
+                    "session_used": 0.0, "stops_in_window": 0, "cooldown": False})
+                if verdict["verdict"] == "PASS":
+                    ui_state.add_intent({"symbol": order["ticker"], "side": data.get("side", "buy"),
+                                         "price": price, "qty": qty, "stop": stop, "target": target})
+                return self._json(verdict)
+            if path == "/api/cancel_all":
+                return self._json({"cleared": ui_state.clear_intents()})
+            return self._json({"ok": False, "error": "неизвестный api"})
+        if path == "/line/remove":
+            ui_state.remove_line(form.get("symbol", ""), float(form.get("price", "0") or 0))
+            return _redirect(self, "/chart?t=" + form.get("symbol", ""))
         if path == "/password":
             current, new, repeat = (form.get("current", ""), form.get("password", ""),
                                     form.get("repeat", ""))
@@ -1177,6 +1344,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _redirect_home(self) -> None:
         _redirect(self, "/?msg=пароль обновлён")
+
+    def _json(self, payload) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def _send_html(self, body: bytes) -> None:
         self.send_response(200)

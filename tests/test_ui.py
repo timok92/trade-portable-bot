@@ -10,7 +10,7 @@ from app.ui.server import (page, page_ai, page_backtest, page_bets, page_control
 
 PAGES = ("/", "/positions", "/journal", "/backtest", "/strategies",
          "/protections", "/control", "/risk", "/drift", "/dom", "/news", "/ai",
-         "/duel", "/bets")
+         "/duel", "/bets", "/chart")
 
 
 def test_status_and_pages():
