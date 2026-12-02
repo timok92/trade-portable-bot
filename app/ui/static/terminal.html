@@ -123,6 +123,11 @@
 
 <!-- ================= 1. ШАПКА: контекст (что смотрю) ================= -->
 <div id="header">
+  <input id="symSearch" list="symList" placeholder="Поиск: тикер или название (Ctrl+K)"
+    data-tip="Поиск по всем инструментам: акции, валюта, индексы, фьючерсы, крипта"
+    style="background:#10141d;border:1px solid var(--border);color:var(--txt);
+    border-radius:6px;padding:5px 8px;font-size:12px;width:210px">
+  <datalist id="symList"></datalist>
   <select id="symSelect" data-tip="Тикер: акции, валюта, индексы, фьючерсы MOEX + крипта"><!--SYMBOLS--></select>
   <div class="price-box"><span id="lastPrice">—</span><span id="pctDay"></span></div>
   <span class="chip" id="fcst" data-tip="Прогноз направления: эвристика по тренду, импульсу, RSI и объёму">прогноз: —</span>
@@ -154,7 +159,8 @@
   <!-- ==== 3. ГРАФИК: живые свечи с Binance ==== -->
   <div id="center">
     <div id="chartWrap"><div id="chart"></div><canvas id="drawLayer"></canvas></div>
-    <div id="indPanel" data-tip="Панель индикаторов: RSI/MACD/объём — сворачиваемые окна под графиком">Панель индикаторов (свернуть/развернуть)</div>
+    <div id="profile" data-tip="Профиль объёма по ценам (heatmap): где торговали больше" style="display:flex;flex-direction:column;gap:1px;margin-top:6px"></div>
+  <div id="indPanel" data-tip="Панель индикаторов: RSI/MACD/объём — сворачиваемые окна под графиком">Панель индикаторов (свернуть/развернуть)</div>
   </div>
 
   <!-- ==== 4. WATCHLIST: живые цены через stream !miniTicker@arr ==== -->
@@ -267,6 +273,7 @@ function setBars(rows, vols){
   if(indOn){ sma20.setData(calcSma(20)); sma50.setData(calcSma(50)); }
   lineSeries.setData(rows.map(b=>({time:b.time,value:b.close})));
   if(window.loadForecast) loadForecast();
+  if(window.renderProfile) renderProfile();
 }
 
 document.getElementById('typeBtn').onclick=()=>{
@@ -312,6 +319,38 @@ async function loadForecast(){
     el.dataset.tip=Object.entries(f.parts).map(([k,v])=>k+': '+v).join(' · ')+' — '+f.note;
     el.style.color = f.p_up>=0.5 ? 'var(--green)' : 'var(--red)';
   }catch(e){ $('fcst').textContent='прогноз: недоступен'; }
+}
+const searchEl=document.getElementById('symSearch');
+let searchT=null;
+searchEl.addEventListener('input',()=>{
+  clearTimeout(searchT);
+  const q=searchEl.value.trim();
+  if(q.length<2) return;
+  searchT=setTimeout(async()=>{
+    try{
+      const rows=await (await fetch('/api/search?q='+encodeURIComponent(q))).json();
+      document.getElementById('symList').innerHTML=rows.map(r=>
+        '<option value="'+r.symbol+'">'+r.symbol+' — '+(r.name||'')+'</option>').join('');
+    }catch(e){}
+  },220);
+});
+searchEl.addEventListener('change',()=>{
+  const v=searchEl.value.split(' ')[0].trim().toUpperCase();
+  if(v && v!==SYM){ switchSym(v); }
+});
+function renderProfile(){
+  const el=document.getElementById('profile'); if(!BARS.length){ el.innerHTML=''; return; }
+  const prices=BARS.map(b=>b.close), lo=Math.min(...prices), hi=Math.max(...prices);
+  const buckets=14, step=(hi-lo)/buckets||1, acc=new Array(buckets).fill(0);
+  BARS.forEach((b,i)=>{ const k=Math.min(buckets-1,Math.floor((b.close-lo)/step));
+    acc[k]+= (BARS[i].volume||1); });
+  const max=Math.max(...acc)||1;
+  el.innerHTML=acc.map((v,i)=>{ const p=(lo+(i+0.5)*step).toFixed(2);
+    const w=Math.round(v/max*100);
+    return '<div style="display:flex;align-items:center;gap:6px;font-size:10px;color:var(--muted)">'+
+      '<span style="width:52px;text-align:right">'+p+'</span>'+
+      '<span style="height:7px;background:'+(w>70?'var(--gold)':'var(--blue)')+';opacity:.55;width:'+w+'%"></span></div>';
+  }).reverse().join('');
 }
 /* ---------- Загрузка истории ---------- */
 const REST_HOSTS=["https://data-api.binance.vision","https://api.binance.com"];

@@ -25,7 +25,7 @@ if str(_ROOT) not in sys.path:
 from app.bet import coupon, favorites, journal as bets, lines, liveodds, markets, odds as betmath
 from app.core import killswitch
 from app.ui import authviews, chartview, dash, events as events_view, overview, terminal
-from app.core import ui_state
+from app.core import accounts, ui_state
 from app.core.guard import Guard
 from app.core.identity import Identity
 from app.data import depth, moex_catalog, okx, store, tape
@@ -203,6 +203,7 @@ document.addEventListener('keydown', function (e) {{
 def page_dashboard() -> str:
     s = status()
     st = _load_state() or {}
+    acc = accounts.load()
     brain_ok = _probe(CONFIG["ports"]["brain"])
     bot_ok = False
     pid_file = ROOT / "logs" / "bot.pid"
@@ -217,7 +218,11 @@ def page_dashboard() -> str:
         "max_dd": CONFIG["limits"]["max_total_drawdown_r"],
         "data_time": s.get("data_ts") and dash.msk(s["data_ts"]),
         "checked": dash.msk(s.get("checked")), "version": VERSION,
-        "brain_ok": brain_ok, "bot_ok": bot_ok})
+        "brain_ok": brain_ok, "bot_ok": bot_ok,
+        "real_text": (f"{acc['real']['balance']:,.0f}".replace(",", " ") if acc["real"]["connected"]
+                      else ("не подключён" if not acc["real"]["balance"] else
+                            f"{acc['real']['balance']:,.0f}".replace(",", " ") + " (вручную)")),
+        "real_currency": acc["real"].get("currency", "RUB")})
     # старая вёрстка оставлена ниже как резерв (не вызывается)
 
 
@@ -990,6 +995,11 @@ class Handler(BaseHTTPRequestHandler):
             symbol = (qs.get("symbol", [""])[0] or "").upper()
             if path == "/api/status":
                 return self._json(status())
+            if path == "/api/accounts":
+                acc = accounts.load()
+                acc["paper"] = {"balance": (_load_state() or {}).get("equity"),
+                                "note": "ведётся движком"}
+                return self._json(acc)
             if path == "/api/search":
                 q = qs.get("q", [""])[0]
                 return self._json(moex_catalog.search(q, 20))

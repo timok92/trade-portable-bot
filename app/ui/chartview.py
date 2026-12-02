@@ -38,7 +38,11 @@ def bars(symbol: str, tf: str = "1", limit: int = 300) -> list[dict]:
         futures = {s.upper() for s in ((CONFIG.get("terminal") or {}).get("futures") or [])}
         market = "futures" if symbol.upper() in futures else "stock"
     engine, mk, board = MARKET_ROUTE[market]
-    return tape.iss_candles(symbol, engine, mk, board, TF_STOCK.get(tf, "1"), limit)
+    rows = tape.iss_candles(symbol, engine, mk, board, TF_STOCK.get(tf, "1"), limit)
+    if not rows and market == "currency":        # EUR/RUB на MOEX не торгуется — берём курс ЦБ
+        from app.data import cbr
+        rows = cbr.for_symbol(symbol, 500)[-limit:]
+    return rows
 
 
 def spark_svg(rows: list[dict], w: int = 70, h: int = 20) -> str:

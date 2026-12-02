@@ -88,11 +88,15 @@ def render(ctx: dict) -> str:
 
     kpis = (
         f'<div class="kpis">'
-        f'<div class="kpi" data-tip="Капитал paper; дельта к депозиту {deposit:.0f}.">'
+        f'<div class="kpi" data-tip="Тестовый капитал (paper): ведётся движком, реальные деньги не участвуют.">'
         f'<div class="label">Капитал (paper) <span class="hint">?</span></div>'
         f'<div class="value">{money(equity)}</div>'
         f'<div class="sub">к депозиту: <span style="color:var(--dim2)">'
         f'{("{:+.0f}".format(delta)) if delta is not None else "—"}</span></div></div>'
+        f'<div class="kpi" data-tip="Реального капитала нет: брокерский коннект не подключён — это факт, а не ноль на угад.">'
+        f'<div class="label">Капитал (реальный) <span class="hint">?</span></div>'
+        f'<div class="value muted">{html.escape(str(ctx.get("real_text") or "не подключён"))}</div>'
+        f'<div class="sub">валюта {html.escape(str(ctx.get("real_currency") or "RUB"))}</div></div>'
         f'<div class="kpi" data-tip="Сколько позиций держим и сколько входов осталось на день.">'
         f'<div class="label">Открытых позиций <span class="hint">?</span></div>'
         f'<div class="value muted">{num(status.get("positions"))}</div>'
