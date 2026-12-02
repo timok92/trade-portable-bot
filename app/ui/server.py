@@ -225,8 +225,6 @@ def _shell(title, active, body):
 <style>#gstripToggle:checked ~ .gstrip{{display:none}}
 .gstrip{{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}}</style>
 {_capital_line()}
-<div class="sub">версия {s['version']} · режим {s['state']} · данные: {s['data_rows']} строк,
-последний бар {s['data_ts'] or 'нет'} · сводка на {s['checked']} UTC</div>
 <input type="checkbox" id="navToggle" hidden>
 <label for="navToggle" title="Свернуть/развернуть меню" style="display:inline-block;
   margin:0 0 10px;padding:4px 10px;border:1px solid var(--line);border-radius:8px;
@@ -341,8 +339,7 @@ def page_journal() -> str:
         rows.append({**row, "почему": f'<a href="/why?ts={row.get("ts", "")}'
                                         f'&ticker={row.get("ticker", "")}">объяснить</a>'})
     if not rows:
-        body = ('<div class="empty">Записей нет: журнал пуст. Это не ноль, а отсутствие сделок.</div>')
-        return _shell("Журнал решений", "/journal", kpi + body)
+        return _shell("Журнал решений", "/journal", kpi)
     body = _table(rows, ["ts", "ticker", "p", "outcome", "note", "почему"])
     body += '<div class="sub" style="margin-top:12px"><a href="/journal.csv">Скачать журнал CSV</a></div>'
     return _shell("Журнал решений", "/journal", kpi + body)
