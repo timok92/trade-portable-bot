@@ -244,7 +244,7 @@ def step_host(repo_url: str) -> str:
     log("status: " + out[-400:])
     url = f"https://{APP_NAME}.fadehost.app"
 
-    code, out = sh([sys.executable, "tools/bot_webhook.py", "--set-webhook", f"{url}/tg/{secret}"], timeout=120)
+    code, out = sh([sys.executable, "tools/bot_webhook.py", "--set-webhook", f"{url}/tg/hook"], timeout=120)
     log("webhook: " + out.strip()[-200:])
     for i in range(20):
         code, out = sh([sys.executable, "-c",

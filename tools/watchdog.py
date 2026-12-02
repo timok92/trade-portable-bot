@@ -99,6 +99,8 @@ def check_once(fix: bool = True) -> list[str]:
     bot_pid = _read_pid(LOGS / "bot.pid")
     if bot_pid and alive(bot_pid):
         events.append(f"бот: жив (pid {bot_pid})")
+    elif not fix:
+        events.append("бот: не запущен")
     elif fix:
         pid = _spawn(["app/bot/run.py"], "bot.out")
         events.append(f"бот: поднят (pid {pid})")
@@ -151,6 +153,8 @@ def check_once(fix: bool = True) -> list[str]:
     elif fix:
         pid = _spawn(["app/ui/server.py"], "ui.out")
         events.append(f"панель: поднята (pid {pid}, порт {ui_port})")
+    else:
+        events.append(f"панель: не слушает {ui_port}")
 
     with LOG.open("a", encoding="utf-8") as fh:
         fh.write(f"{stamp} | " + " · ".join(events) + "\n")
