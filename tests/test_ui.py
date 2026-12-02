@@ -284,3 +284,24 @@ def test_dom_stock_view_uses_tape(monkeypatch):
 def test_bet_page_mentions_live_source_or_honest_absence():
     html = page_bet()
     assert ("Pinnacle" in html) or ("Живые кэфы недоступны" in html)
+
+
+def test_order_ticket_goes_through_gate(tmp_path):
+    """Тикет ордера обязан возвращать вердикт risk.evaluate, а не «принято»."""
+    from app.core.guard import Guard
+    old = ui.GUARD
+    ui.GUARD = Guard(tmp_path)
+    srv, base = _server()
+    try:
+        import http.cookiejar
+        jar = http.cookiejar.CookieJar()
+        op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+        op.open(f"{base}/setup", data=b"password=testpass123&repeat=testpass123", timeout=5)
+        html = op.open(f"{base}/order",
+                       data=b"ticker=SBER&entry=100&stop=99&target=100.4&p=0.9",
+                       timeout=10).read().decode()
+        assert "FAIL" in html and "R:R" not in html.split("FAIL")[0]
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        ui.GUARD = old

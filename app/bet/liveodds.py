@@ -15,16 +15,34 @@ SPORT_FOOTBALL = 29
 UA = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 CACHE: dict[str, tuple[float, object]] = {}
 TTL = 60.0
+DISK_TTL = 600.0
+CACHE_DIR = None
+
+
+def _disk_path(path: str):
+    from pathlib import Path
+    folder = Path(CACHE_DIR) if CACHE_DIR else Path(__file__).resolve().parents[2] / "data" / "cache"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / (path.strip("/").replace("/", "_") + ".json")
 
 
 def _get(path: str, timeout: float = 15.0):
     hit = CACHE.get(path)
     if hit and time.time() - hit[0] < TTL:
         return hit[1]
+    disk = _disk_path(path)
+    if disk.exists() and time.time() - disk.stat().st_mtime < DISK_TTL:
+        data = json.loads(disk.read_text(encoding="utf-8"))
+        CACHE[path] = (time.time(), data)
+        return data
     req = urllib.request.Request(BASE + path, headers=UA)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         data = json.loads(r.read())
     CACHE[path] = (time.time(), data)
+    try:
+        _disk_path(path).write_text(json.dumps(data), encoding="utf-8")
+    except OSError:
+        pass
     return data
 
 

@@ -22,9 +22,9 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from app.bet import journal as bets, lines, liveodds, markets, odds as betmath
+from app.bet import coupon, favorites, journal as bets, lines, liveodds, markets, odds as betmath
 from app.core import killswitch
-from app.ui import dash
+from app.ui import dash, events as events_view, terminal
 from app.core.guard import Guard
 from app.core.identity import Identity
 from app.data import depth, store, tape
@@ -160,7 +160,8 @@ def _shell(title, active, body):
     links = [("/", "Дашборд"), ("/positions", "Позиции"), ("/journal", "Журнал"),
              ("/backtest", "Бэктест"), ("/strategies", "Стратегии"),
              ("/protections", "Защиты"), ("/control", "Управление"),
-             ("/learn", "Обучение"), ("/bet", "Ставки"), ("/calib", "Калибровка"),
+             ("/terminal", "Терминал"), ("/events", "События"), ("/learn", "Обучение"),
+             ("/bet", "Ставки"), ("/calib", "Калибровка"),
              ("/risk", "Риск"), ("/drift", "Дрейф"), ("/dom", "Стакан"),
              ("/news", "Новости"), ("/ai", "AI-панель"), ("/duel", "A/B")]
     nav = "".join(f'<a class="{"on" if h == active else ""}" href="{h}">{n}</a>' for h, n in links)
@@ -441,6 +442,38 @@ def journal_csv() -> str:
         writer.writerow([row.get("ts", ""), row.get("ticker", ""), row.get("p", ""),
                          row.get("outcome", ""), row.get("note", "")])
     return buf.getvalue()
+
+
+def page_terminal(ticker: str = "", note: str = "") -> str:
+    st = _load_state() or {}
+    tick = (ticker or "").upper() or (CONFIG["tickers"][0] if CONFIG["tickers"] else "")
+    book = ""
+    if tick in CONFIG["tickers"]:
+        try:
+            rows = tape.trades(tick, limit=10)
+            book = _table([{"время": r["time"], "цена": r["price"], "объём": r["qty"],
+                            "сторона": "покупка" if r["side"].upper().startswith("B") else "продажа"}
+                           for r in reversed(rows)], ["время", "цена", "объём", "сторона"]) if rows else                 '<div class="empty">Сделок нет: рынок закрыт (ISS отдаёт текущую сессию).</div>'
+        except Exception:
+            book = '<div class="empty">Лента недоступна: ISS не ответил.</div>'
+    body = terminal.render({
+        "tickers": CONFIG["tickers"], "ticker": tick,
+        "positions": st.get("positions") or [], "equity": st.get("equity"),
+        "drawdown": st.get("drawdown_pct"), "book_html": book, "order_note": note})
+    return _shell("Терминал", "/terminal", body)
+
+
+def page_events(sid: str, league: str = "", stake: float | None = None) -> str:
+    try:
+        rows = liveodds.live_moneyline(20)
+    except Exception:
+        rows = []
+    legs = coupon.legs(sid)
+    total = coupon.total_odds(sid) if legs else 0.0
+    payout = coupon.payout(sid, stake) if (legs and stake) else None
+    return events_view.render({"events": rows, "league": league, "sid": sid,
+                               "coupon": legs, "total_odds": total,
+                               "stake": stake, "payout": payout})
 
 
 def page_bets() -> str:
@@ -874,6 +907,19 @@ class Handler(BaseHTTPRequestHandler):
                   "/learn": page_learn, "/bet": page_bet, "/calib": page_calib,
                   "/ai": page_ai,
                   "/duel": page_duel, "/bets": page_bets}
+        if path == "/terminal":
+            params = parse_qs(urlparse(self.path).query)
+            body = page_terminal(params.get("t", [""])[0], params.get("msg", [""])[0]).encode()
+            self._send_html(body)
+            return
+        if path == "/events":
+            params = parse_qs(urlparse(self.path).query)
+            stake_raw = params.get("stake", [""])[0]
+            stake = float(stake_raw) if stake_raw.replace(".", "", 1).isdigit() else None
+            sid = _cookies(self).get("tp_sid", "")
+            body = page_events(sid, params.get("league", [""])[0], stake).encode()
+            self._send_html(body)
+            return
         if path == "/dom" and "?" in self.path:
             params = parse_qs(urlparse(self.path).query)
             body = page_dom(params.get("t", [""])[0]).encode()
@@ -984,6 +1030,47 @@ class Handler(BaseHTTPRequestHandler):
             SESSIONS.pop(_cookies(self).get("tp_sid", ""), None)
             return _redirect(self, "/login", "tp_sid=; Path=/; Max-Age=0")
 
+        sid = _cookies(self).get("tp_sid", "")
+        if path == "/order":
+            st = _load_state() or {}
+            try:
+                entry = float(form.get("entry", "0"))
+                stop = float(form.get("stop", "0"))
+                target = float(form.get("target", "0"))
+                prob = float(form.get("p", "0"))
+            except ValueError:
+                return _redirect(self, f"/terminal?msg=числа не распознаны")
+            order = {"ticker": form.get("ticker", ""), "entry": entry, "stop": stop,
+                     "target": target, "p": prob, "odd": 0.0}
+            gate_state = {"rr_min": CONFIG["limits"]["rr_min"],
+                          "trades_today": st.get("trades_today") or 0,
+                          "drawdown_pct": st.get("drawdown_pct") or 0.0,
+                          "losses_today": 0, "session_used": 0.0,
+                          "stops_in_window": 0, "cooldown": False}
+            verdict = terminal.check_order(order, gate_state)
+            msg = ("PASS" if verdict["verdict"] == "PASS" else "FAIL: " + "; ".join(verdict["reasons"]))
+            if verdict["verdict"] == "PASS":
+                msg += f" · R:R {verdict['rr']} · ставка {verdict['stake_pct']}"
+            return _redirect(self, f"/terminal?t={order['ticker']}&msg={msg}")
+
+        if path.startswith("/coupon/"):
+            action = path.rsplit("/", 1)[-1]
+            if action == "add":
+                note = coupon.add(sid, form.get("event", ""), form.get("outcome", ""),
+                                  float(form.get("odd", "0") or 0))
+            elif action == "remove":
+                note = coupon.remove(sid, int(form.get("index", "-1") or -1))
+            elif action == "clear":
+                note = coupon.clear(sid)
+            else:
+                note = "неизвестное действие"
+            stake = form.get("stake", "")
+            return _redirect(self, f"/events?msg={note}" + (f"&stake={stake}" if stake else ""))
+
+        if path == "/fav":
+            favorites.toggle(form.get("key", ""))
+            return _redirect(self, "/events")
+
         if path == "/learn/answer":
             res = learn.answer("admin", form.get("item", ""), int(form.get("rating", "1")),
                                path=ROOT / "data" / "learn.db")
@@ -1018,6 +1105,13 @@ class Handler(BaseHTTPRequestHandler):
             return _redirect(self, "/calib?msg=пересчёт запущен, обновите через минуту")
 
         return _redirect(self, "/")
+
+    def _send_html(self, body: bytes) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def _html(self, text: str) -> None:
         body = text.encode()
