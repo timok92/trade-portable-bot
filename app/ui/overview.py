@@ -155,6 +155,12 @@ def render(ctx: dict) -> str:
     side = "".join(f'<a class="item{" active" if href == "/" else ""}" href="{href}">{name}</a>'
                    for name, href in links)
 
+    side_js = ("<script>(function(){var s=document.getElementById('side'),"
+               "b=document.getElementById('sideToggle');"
+               "if(localStorage.getItem('side')==='off'){s.style.display='none';}"
+               "b.onclick=function(){var h=s.style.display==='none';"
+               "s.style.display=h?'block':'none';"
+               "localStorage.setItem('side',h?'on':'off');};})();</script>")
     cur_range = ("{} … {}".format(min(curve), curve[-1])) if curve else "нет точек"
     css = sample_css()
     return f"""<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">
@@ -170,7 +176,8 @@ def render(ctx: dict) -> str:
   <span style="margin-left:auto" id="clock"></span>
 </div>
 <div class="layout">
-<nav class="sidebar"><div class="group">Обзор</div>{side}
+<button id="sideToggle" title="Свернуть/развернуть меню" style="position:fixed;top:8px;left:8px;z-index:70;background:#1c2129;border:1px solid #2b313a;color:inherit;border-radius:8px;padding:3px 8px;cursor:pointer">☰</button>
+<nav class="sidebar" id="side"><div class="group">Обзор</div>{side}
   <div class="group">Сессия</div>
   <form method="post" action="/logout" style="margin:0">
     <button class="item" style="width:100%;text-align:left;background:none;border:none;
@@ -205,4 +212,4 @@ def render(ctx: dict) -> str:
 </main></div>
 <script>function tick(){{document.getElementById('clock').textContent=
   new Date().toLocaleTimeString('ru-RU',{{timeZone:'Europe/Moscow'}})+' MSK';}}
-tick();setInterval(tick,1000);</script></body></html>"""
+tick();setInterval(tick,1000);</script>""" + side_js

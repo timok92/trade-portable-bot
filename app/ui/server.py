@@ -189,7 +189,15 @@ def _shell(title, active, body):
 <main><h1>{title}</h1>
 <div class="sub">версия {s['version']} · режим {s['state']} · данные: {s['data_rows']} строк,
 последний бар {s['data_ts'] or 'нет'} · сводка на {s['checked']} UTC</div>
-<nav>{nav}</nav>{body}</main>
+<button id="sideToggle" title="Свернуть/развернуть меню"
+  style="position:fixed;top:8px;left:8px;z-index:70;background:oklch(25% .01 250);
+  border:1px solid oklch(35% .01 250);color:inherit;border-radius:8px;padding:4px 9px;
+  cursor:pointer">☰</button>
+<div class="side" id="side"><nav>{nav}</nav></div>{body}</main>
+<script>(function(){{var s=document.getElementById('side'),b=document.getElementById('sideToggle');
+if(localStorage.getItem('side')==='off'){{s.style.display='none';}}
+b.onclick=function(){{var hidden=s.style.display==='none';s.style.display=hidden?'block':'none';
+localStorage.setItem('side',hidden?'on':'off');}};}})();</script>
 <script>
 document.addEventListener('keydown', function (e) {{
   if (!e.altKey) return;
@@ -936,7 +944,17 @@ def page_settings(tab: str = "charts", saved: str = "") -> str:
                  f'таймфрейм {html.escape(str(prefs.get("tf")))} · '
                  f'символ {html.escape(str(prefs.get("symbol")))}</div>')
     elif tab == "trade":
+        acc = accounts.load()
+        real = acc["real"]
+        body += (f'<div class="sub">Реальный счёт: {real["balance"]} {real["currency"]} · '
+                 f'{"подключён" if real["connected"] else "не подключён"}</div>')
         body += _form("/settings", [("Лот по умолчанию", "lot", "number")], "Сохранить")
+        body += '<div class="sub" style="margin-top:14px">Реальный капитал (вручную, до брокерского коннекта)</div>'
+        body += _form("/settings", [("Баланс реального счёта", "real_balance", "number"),
+                                    ("Валюта", "real_currency", "text")], "Сохранить реальный счёт")
+        body += ('<form method="post" action="/settings" style="margin-top:8px">'
+                 '<input type="hidden" name="real_connected" value="1">'
+                 '<button>Отметить как подключён</button></form>')
         body += ('<div class="sub">Гейт риска отключить нельзя: он в ядре, а не в настройках. '
                  'Дневной лимит — в профиле (calm 3 %, aggressive 5 %).</div>')
     elif tab == "notify":
@@ -1400,6 +1418,18 @@ class Handler(BaseHTTPRequestHandler):
                 data["symbol"] = form["symbol"].upper()
             if form.get("lot", "").isdigit():
                 data["lot"] = int(form["lot"])
+            real = {}
+            if form.get("real_balance"):
+                try:
+                    real["balance"] = float(form["real_balance"])
+                except ValueError:
+                    pass
+            if form.get("real_currency"):
+                real["currency"] = form["real_currency"].upper()[:8]
+            if form.get("real_connected"):
+                real["connected"] = True
+            if real:
+                accounts.save({"real": real})
             ui_state.save(data)
             return _redirect(self, "/settings?tab=" + form.get("tab", "charts") + "&saved=сохранено")
         if path == "/password":
