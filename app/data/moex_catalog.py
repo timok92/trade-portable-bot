@@ -39,7 +39,9 @@ def _currency() -> list[dict]:
     out = []
     for r in rows:
         sid = str(r.get("SECID") or "")
-        if "RUB" not in sid or not sid.endswith(("TOM", "TOD")):
+        main = sid.startswith(("USD", "EUR", "CNY", "GBP", "CHF", "JPY", "HKD",
+                               "TRY", "INR", "KZT", "BYN", "AMD", "AED"))
+        if not (sid.endswith(("TOM", "TOD")) and ("RUB" in sid or main)):
             continue
         if r.get("BOARDID") not in ("CETS", None) and r.get("BOARDID") != "CETS":
             continue

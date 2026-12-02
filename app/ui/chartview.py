@@ -18,14 +18,27 @@ TF_CRYPTO = {"1": "1m", "5": "5m", "15": "15m", "60": "1H", "1D": "1D"}
 TFS = [("1", "1м"), ("5", "5м"), ("15", "15м"), ("60", "1ч"), ("1D", "1Д")]
 
 
+MARKET_ROUTE = {
+    "stock": ("stock", "shares", "TQBR"),
+    "currency": ("currency", "selt", "CETS"),
+    "index": ("stock", "index", "SNDX"),
+    "futures": ("futures", "forts", "RFUD"),
+}
+
+
 def bars(symbol: str, tf: str = "1", limit: int = 300) -> list[dict]:
+    """Свечи по инструменту: крипта — OKX, остальное — ISS с правильной площадкой."""
     if "-" in symbol:
         return okx.candles(symbol, TF_CRYPTO.get(tf, "1m"), min(limit, 300))
+    from app.data import moex_catalog
     from app.ui.server import CONFIG
-    futures = {s.upper() for s in ((CONFIG.get("terminal") or {}).get("futures") or [])}
-    if symbol.upper() in futures:
-        return tape.futures(symbol, TF_STOCK.get(tf, "1"), limit)
-    return tape.candles(symbol, TF_STOCK.get(tf, "1"), limit=limit)
+    item = moex_catalog.find(symbol) or {}
+    market = item.get("market")
+    if not market:                       # не в каталоге — считаем акцией
+        futures = {s.upper() for s in ((CONFIG.get("terminal") or {}).get("futures") or [])}
+        market = "futures" if symbol.upper() in futures else "stock"
+    engine, mk, board = MARKET_ROUTE[market]
+    return tape.iss_candles(symbol, engine, mk, board, TF_STOCK.get(tf, "1"), limit)
 
 
 def spark_svg(rows: list[dict], w: int = 70, h: int = 20) -> str:
