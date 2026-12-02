@@ -89,7 +89,9 @@ def build(with_model: bool = False) -> Path:
     (DIST / "keys" / "README.txt").write_text(
         "Ключи только здесь, файл keys.env. В репозиторий и в архив не попадают.\n",
         encoding="utf-8")
-    shutil.copy2(ROOT / "START_UI.bat", DIST / "START_UI.bat")
+    for bat in ("START_UI.bat", "START_ALL.bat"):
+        if (ROOT / bat).exists():
+            shutil.copy2(ROOT / bat, DIST / bat)
     (DIST / "START.bat").write_text(
         "@echo off\r\ncd /d %~dp0\r\n\"%~dp0python\\python.exe\" app\\main.py run\r\npause\r\n",
         encoding="ascii")
