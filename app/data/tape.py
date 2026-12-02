@@ -111,8 +111,9 @@ def iss_candles(secid: str, engine: str = "stock", market: str = "shares",
             except (ValueError, IndexError):
                 continue
             stamp = int(begin.replace(tzinfo=timezone(timedelta(hours=3))).timestamp())
+            vol = float(r[5]) if len(r) > 5 and isinstance(r[5], (int, float)) else 0.0
             out.append({"time": stamp, "open": float(r[0]), "high": float(r[2]),
-                        "low": float(r[3]), "close": float(r[1])})
+                        "low": float(r[3]), "close": float(r[1]), "volume": vol})
         return out
     return []
 

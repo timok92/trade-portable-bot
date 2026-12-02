@@ -426,11 +426,11 @@ def page_why(ts: str = "", ticker: str = "") -> str:
     return _shell("Почему так вышло", "/journal", facts)
 
 
-def page_backtest() -> str:
+def page_backtest(msg: str = "") -> str:
     cal = _json(ROOT / "data" / "calibration.json", None)
     duel = _json(ROOT / "data" / "duel.json", None)
     prot = _json(ROOT / "data" / "protections.json", None)
-    body = ""
+    body = f'<div class="sub">{html.escape(msg)}</div>' if msg else ""
     if cal:
         body += (f'<div class="sub">калибровка {dash.msk(cal.get("ts"))} · walk-forward 60/40 · '
                  f'издержки 0,10R уже внутри R-результата</div>')
@@ -453,6 +453,8 @@ def page_backtest() -> str:
                          "CI": f"{v.get('ci_low')} … {v.get('ci_high')}", "вердикт": v.get("verdict")}
                         for k, v in (duel.get("runs") or {}).items()],
                        ["сетап", "n", "diff R", "CI", "вердикт"])
+    body += ('<form method="post" action="/backtest/run" style="margin:6px 0">'
+             '<button style="padding:8px 14px">Пересчитать бэктест (paper + A/B)</button></form>')
     body += ('<div class="sub" style="margin-top:16px">Осторожно: Sharpe выше 2–3 в бэктесте '
              'почти всегда ошибка методологии, поэтому его здесь нет намеренно.</div>')
     return _shell("Бэктест", "/backtest", body)
@@ -1705,6 +1707,12 @@ class Handler(BaseHTTPRequestHandler):
             label = "верно" if int(form.get("rating", "1")) >= 3 else "ошибка"
             return _redirect(self, f"/learn?msg={label}")
 
+        if path == "/backtest/run":
+            import subprocess, sys as _sys
+            subprocess.Popen([_sys.executable, str(ROOT / "tools" / "weekly.py")],
+                             cwd=str(ROOT), stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+            return _redirect(self, "/backtest?msg=пересчёт запущен, обновите через минуту")
         if path == "/bet/close":
             try:
                 bid = int(form.get("id", "0"))

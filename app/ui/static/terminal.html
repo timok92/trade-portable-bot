@@ -172,7 +172,7 @@ body:has(#tpSideChk:checked){padding-left:0}
   <!-- ==== 3. ГРАФИК: живые свечи с Binance ==== -->
   <div id="center">
     <div id="chartWrap"><div id="chart"></div><canvas id="drawLayer"></canvas></div>
-    <div id="profile" data-tip="Профиль объёма по ценам (heatmap): где торговали больше" style="display:flex;flex-direction:column;gap:1px;margin-top:6px;max-height:110px;overflow:hidden"></div>
+    <div id="profile" data-tip="Профиль объёма по ценам: где торговали больше" style="display:flex;flex-direction:column;gap:1px;margin-top:4px;max-height:78px;overflow:hidden;font-size:10px"></div>
   <div id="footprint" data-tip="Футпринт: объёмы покупок/продаж по ценам внутри минуты (из потока сделок)" style="margin-top:6px;font-size:11px;color:var(--muted);max-height:120px;overflow:auto"></div>
   <div id="assetNews" data-tip="Новости по выбранному активу + разбор локального ИИ"
    style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px;font-size:12px;color:var(--muted)">
@@ -429,15 +429,15 @@ function calcBB(period, k){
 function renderProfile(){
   const el=document.getElementById('profile'); if(!BARS.length){ el.innerHTML=''; return; }
   const prices=BARS.map(b=>b.close), lo=Math.min(...prices), hi=Math.max(...prices);
-  const buckets=14, step=(hi-lo)/buckets||1, acc=new Array(buckets).fill(0);
+  const buckets=6, step=(hi-lo)/buckets||1, acc=new Array(buckets).fill(0);
   BARS.forEach((b,i)=>{ const k=Math.min(buckets-1,Math.floor((b.close-lo)/step));
     acc[k]+= (BARS[i].volume||1); });
   const max=Math.max(...acc)||1;
   el.innerHTML=acc.map((v,i)=>{ const p=(lo+(i+0.5)*step).toFixed(2);
     const w=Math.round(v/max*100);
-    return '<div style="display:flex;align-items:center;gap:6px;font-size:10px;color:var(--muted)">'+
-      '<span style="width:52px;text-align:right">'+p+'</span>'+
-      '<span style="height:7px;background:'+(w>70?'var(--gold)':'var(--blue)')+';opacity:.55;width:'+w+'%"></span></div>';
+    return '<div style="display:flex;align-items:center;gap:6px;color:var(--muted)">'+
+      '<span style="width:46px;text-align:right">'+p+'</span>'+
+      '<span style="height:5px;background:'+(w>70?'var(--gold)':'var(--blue)')+';opacity:.5;max-width:38%;width:'+w+'%"></span></div>';
   }).reverse().join('');
 }
 const FOOT = new Map();          // "minute|price" -> {buy, sell}
