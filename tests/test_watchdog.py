@@ -45,3 +45,12 @@ def test_check_once_reports_bot_and_ui():
     assert "панель:" in text
     # бот и мозг — внешние сервисы: в тесте они могут быть остановлены, панель — нет
     assert "бот:" in text or "мозг:" in text
+
+
+def test_cloud_mode_checks_remote_health_not_local_poller(monkeypatch):
+    """В облачном режиме сторож не поднимает локальный поллер — он сносил webhook."""
+    monkeypatch.setattr(wd, "remote_health", lambda url, timeout=8.0: (True, 200))
+    monkeypatch.setattr(wd, "_spawn", lambda *a, **k: (_ for _ in ()).throw(AssertionError("нельзя поднимать локального бота")))
+    events = wd.check_once(fix=True)
+    text = " · ".join(events)
+    assert "бот (облако): ok" in text

@@ -80,5 +80,10 @@
    "BTC-USDT",
    "ETH-USDT"
   ]
+ },
+ "bot": {
+  "mode": "cloud",
+  "url": "https://trade-portable-bot.onrender.com",
+  "note": "long polling выключен: облачный webhook всегда онлайн (Render), ПК — исполнитель"
  }
 }

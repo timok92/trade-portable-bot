@@ -38,6 +38,19 @@ def _cfg() -> dict:
     return json.loads((ROOT / "config" / "app.json").read_text(encoding="utf-8"))
 
 
+def remote_health(url: str, timeout: float = 8.0) -> tuple[bool, int]:
+    """Живость облачного бота: 200 на /health. ПК при этом может быть выключен."""
+    import urllib.error
+    import urllib.request
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            return r.status == 200, r.status
+    except urllib.error.HTTPError as exc:
+        return False, exc.code
+    except Exception:
+        return False, 0
+
+
 def _read_pid(path: Path) -> int | None:
     try:
         return int(path.read_text(encoding="utf-8").strip())
@@ -96,8 +109,14 @@ def check_once(fix: bool = True) -> list[str]:
     events: list[str] = []
     stamp = datetime.now().isoformat(timespec="seconds")
 
+    bot_cfg = (_cfg().get("bot") or {})
+    cloud = str(bot_cfg.get("mode", "local")).lower() == "cloud"
+    cloud_url = str(bot_cfg.get("url", "")).rstrip("/")
     bot_pid = _read_pid(LOGS / "bot.pid")
-    if bot_pid and alive(bot_pid):
+    if cloud and cloud_url:
+        ok, code = remote_health(cloud_url + "/health")
+        events.append(f"бот (облако): {'ok' if ok else 'нет ответа ' + str(code)}")
+    elif bot_pid and alive(bot_pid):
         events.append(f"бот: жив (pid {bot_pid})")
     elif not fix:
         events.append("бот: не запущен")
