@@ -931,7 +931,8 @@ class Handler(BaseHTTPRequestHandler):
             qs = parse_qs(urlparse(self.path).query)
             symbol = (qs.get("symbol", [""])[0] or "").upper()
             try:
-                futures = (CONFIG.get("terminal") or {}).get("futures") or []
+                futures = {(s or "").upper()
+                           for s in ((CONFIG.get("terminal") or {}).get("futures") or [])}
                 if "-" in symbol:
                     rows = okx.candles(symbol, "1m", 300)
                 elif symbol in futures:

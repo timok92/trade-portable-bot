@@ -22,7 +22,8 @@ def bars(symbol: str, tf: str = "1", limit: int = 300) -> list[dict]:
     if "-" in symbol:
         return okx.candles(symbol, TF_CRYPTO.get(tf, "1m"), min(limit, 300))
     from app.ui.server import CONFIG
-    if symbol.upper() in ((CONFIG.get("terminal") or {}).get("futures") or []):
+    futures = {s.upper() for s in ((CONFIG.get("terminal") or {}).get("futures") or [])}
+    if symbol.upper() in futures:
         return tape.futures(symbol, TF_STOCK.get(tf, "1"), limit)
     return tape.candles(symbol, TF_STOCK.get(tf, "1"), limit=limit)
 
