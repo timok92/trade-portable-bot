@@ -9,7 +9,7 @@ import html
 import re
 from pathlib import Path
 
-from app.ui.assets import LEFT_CSS, sidebar_html
+from app.ui.assets import LEFT_CSS, sidebar_html, SIDEBAR_TOGGLE as _SIDEBAR_TOGGLE
 
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLE = ROOT / "app" / "ui" / "static" / "overview.html"
@@ -154,9 +154,7 @@ def render(ctx: dict) -> str:
   <span style="margin-left:auto" id="clock"></span>
 </div>
 <div class="layout">
-<input type="checkbox" id="sideChk" hidden>
-<label for="sideChk" title="Свернуть/развернуть меню" style="position:fixed;top:6px;left:8px;z-index:70;background:#1c2129;border:1px solid #2b313a;color:#d7dce4;border-radius:8px;padding:2px 9px;cursor:pointer;font-size:12px">☰</label>
-<style>#sideChk:checked ~ .sidebar{{display:none}}</style>
+{_SIDEBAR_TOGGLE}
 <nav class="sidebar" id="side"><div class="group">Обзор</div>{sidebar_html('/')}
   <div class="group">Сессия</div>
   <form method="post" action="/logout" style="margin:0">

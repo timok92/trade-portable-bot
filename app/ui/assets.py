@@ -17,7 +17,8 @@ LEFT_CSS = """
 .sidebar a:hover{background:oklch(26% .01 250)}
 .sidebar a.on{background:oklch(28% .01 250);font-weight:600}
 .content{margin-left:208px;padding:16px 24px}
-#sideChk:checked ~ .sidebar{display:none}
+#sideChk:checked ~ .sidebar{display:none !important}
+#sideChk:checked ~ .content{margin-left:0 !important}
 #sideChk:checked ~ .content{margin-left:0}
 .sideToggle{position:fixed;top:8px;left:10px;z-index:80;background:oklch(25% .01 250);
   border:1px solid oklch(35% .01 250);color:inherit;border-radius:8px;padding:3px 9px;
@@ -58,3 +59,11 @@ def sidebar_html(active: str) -> str:
     return f'<nav class="sidebar" id="side">{nav}</nav>'
 
 
+
+
+# Одна копия кнопки сворачивания меню: используется и оболочкой страниц, и обзором.
+SIDEBAR_TOGGLE = """<input type="checkbox" id="sideChk" hidden>
+<label class="sideToggle" for="sideChk" title="Свернуть/развернуть меню">☰</label>
+<script>(function(){var c=document.getElementById('sideChk');if(!c)return;
+  if(localStorage.getItem('tp_side')==='0')c.checked=true;
+  c.addEventListener('change',function(){localStorage.setItem('tp_side',c.checked?'0':'1');});})();</script>"""

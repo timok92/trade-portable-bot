@@ -180,7 +180,8 @@ def _capital_line_disabled() -> str:
             f'<a href="/settings?tab=trade">настроить</a></div>')
 
 
-from app.ui.assets import LEFT_CSS as _LEFT_CSS, sidebar_html as _sidebar_html
+from app.ui.assets import (LEFT_CSS as _LEFT_CSS, sidebar_html as _sidebar_html,
+                           SIDEBAR_TOGGLE as _SIDEBAR_TOGGLE)
 
 
 def _shell(title, active, body):
@@ -198,8 +199,7 @@ def _shell(title, active, body):
     checked_now = dash.msk(s.get("checked"))
     return f"""<!doctype html><html lang="ru"><meta charset="utf-8">
 <title>{title} — trade-portable</title><style>{CSS}{_LEFT_CSS}</style>
-<input type="checkbox" id="sideChk" hidden>
-<label class="sideToggle" for="sideChk" title="Свернуть/развернуть меню">☰</label>
+{_SIDEBAR_TOGGLE}
 {_sidebar_html(active)}
 <main class="content">
 <h1>{title}</h1>
@@ -1066,6 +1066,30 @@ def page_settings(tab: str = "charts", saved: str = "") -> str:
         body += _form("/settings", [("Лот по умолчанию", "lot", "number")], "Сохранить")
         body += ('<div class="sub">Гейт риска отключить нельзя: он в ядре, а не в настройках. '
                  'Дневной лимит — в профиле (calm 3 %, aggressive 5 %).</div>')
+        acc = accounts.load()
+        real = acc.get("real") or {}
+        paper = acc.get("paper") or {}
+        style = ('padding:8px;width:60%;background:oklch(18% .01 250);color:inherit;'
+                 'border:1px solid oklch(30% .01 250);border-radius:8px')
+        body += ('<h3 style="margin-top:18px">Капитал</h3>'
+                 '<div class="sub" style="margin-bottom:8px">'
+                 f'тестовый (paper): <b>{paper.get("balance") if paper.get("balance") is not None else "—"} ₽</b> · '
+                 'ведётся движком, вручную не правится</div>'
+                 f'<form method="post" action="/settings" style="max-width:520px">'
+                 '<input type="hidden" name="tab" value="trade">'
+                 '<label style="display:block;margin-bottom:10px">Реальный баланс, ₽ (вручную, '
+                 'пока нет брокерского коннекта)<br>'
+                 f'<input name="real_balance" type="number" step="0.01" min="0" value="{real.get("balance", 0)}" style="{style}">'
+                 '</label>'
+                 '<label style="display:block;margin-bottom:10px">Валюта<br>'
+                 f'<input name="real_currency" type="text" value="{html.escape(str(real.get("currency", "RUB")))}" style="{style}">'
+                 '</label>'
+                 '<label style="display:block;margin-bottom:10px">'
+                 f'<input type="checkbox" name="real_connected" value="1" {"checked" if real.get("connected") else ""}> '
+                 'брокерский коннект подключён (галочка = реальный счёт активен)</label>'
+                 '<button style="padding:9px 18px">Сохранить капитал</button></form>'
+                 f'<div class="sub">состояние: {"подключён" if real.get("connected") else "не подключён"} · '
+                 'бот меняет это же значение командой /real &lt;сумма&gt;</div>')
     elif tab == "notify":
         body += ('<div class="sub">Алерты графика живут в терминале (localStorage). '
                  'Телеграм-уведомления шлёт бот — токен и получатель в keys/keys.env.</div>')
