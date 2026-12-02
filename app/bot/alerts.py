@@ -9,12 +9,19 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from app.bot import gh
+
 ROOT = Path(__file__).resolve().parents[2]
 PATH = ROOT / "data" / "bot_alerts.json"
+GH_PATH = "state/alerts.json"
 
 
 def _load(path: Path | None = None) -> dict:
     file = Path(path or PATH)
+    if path is None:
+        remote = gh.read(GH_PATH)
+        if remote and remote.get("rows") is not None:
+            return {"seq": int(remote.get("seq", 0)), "rows": list(remote["rows"])}
     if file.exists():
         try:
             data = json.loads(file.read_text(encoding="utf-8"))
@@ -28,6 +35,8 @@ def _save(data: dict, path: Path | None = None) -> None:
     file = Path(path or PATH)
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    if path is None:
+        gh.write(GH_PATH, data, "bot: alerts state")
 
 
 def add(symbol: str, level: float, side: str, path: Path | None = None) -> dict:
