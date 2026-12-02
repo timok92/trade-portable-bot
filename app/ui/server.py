@@ -1006,7 +1006,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/instruments":
                 return self._json(moex_catalog.all_items())
             if path == "/api/forecast":
-                sym = (qs.get("symbol", [""])[0] or "").upper()
+                sym = chartview.normalize((qs.get("symbol", [""])[0] or "").upper())
                 tf_raw = qs.get("tf", ["1D"])[0]
                 tf_norm = {"1m": "1", "5m": "5", "15m": "15", "1h": "60",
                            "4h": "60", "1d": "1D"}.get(tf_raw, tf_raw)
@@ -1016,6 +1016,7 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as exc:      # noqa: BLE001
                     return self._json({"ok": False, "reason": type(exc).__name__})
             if path == "/api/bars":
+                symbol = chartview.normalize(symbol)
                 tf_raw = qs.get("tf", ["1"])[0]
                 tf_norm = {"1m": "1", "5m": "5", "15m": "15", "1h": "60",
                            "4h": "60", "1d": "1D"}.get(tf_raw, tf_raw)

@@ -38,7 +38,7 @@
   #chart{position:absolute; inset:0;}
   #indPanel{height:110px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:center; color:var(--muted); background:var(--panel);}
   /* ==== 4. WATCHLIST ==== */
-  #right{width:200px; background:var(--panel); border-left:1px solid var(--border); display:flex; flex-direction:column;}
+  #right{max-height:calc(100vh - 150px);overflow:auto;width:200px; background:var(--panel); border-left:1px solid var(--border); display:flex; flex-direction:column;}
   .wtitle{padding:6px 8px; border-bottom:1px solid var(--border); color:var(--muted); font-size:12px;}
   #wl{flex:1; overflow-y:auto;}
   .wrow{display:flex; align-items:center; padding:5px 8px; gap:6px; cursor:pointer; border-bottom:1px solid #1a2028;}
@@ -107,7 +107,7 @@
   #cheat .box h3{margin-bottom:8px;}
   #cheat .box b{color:var(--accent);}
 
-.layout-scalp #right{display:none}
+.layout-scalp #right{max-height:calc(100vh - 150px);overflow:auto;display:none}
 .layout-scalp #domWrap{width:100%}
 .layout-analyze #indPanel{height:180px}
 .modal{position:fixed;inset:0;background:rgba(5,8,12,.7);display:none;align-items:center;
@@ -159,7 +159,7 @@
   <!-- ==== 3. ГРАФИК: живые свечи с Binance ==== -->
   <div id="center">
     <div id="chartWrap"><div id="chart"></div><canvas id="drawLayer"></canvas></div>
-    <div id="profile" data-tip="Профиль объёма по ценам (heatmap): где торговали больше" style="display:flex;flex-direction:column;gap:1px;margin-top:6px"></div>
+    <div id="profile" data-tip="Профиль объёма по ценам (heatmap): где торговали больше" style="display:flex;flex-direction:column;gap:1px;margin-top:6px;max-height:110px;overflow:hidden"></div>
   <div id="indPanel" data-tip="Панель индикаторов: RSI/MACD/объём — сворачиваемые окна под графиком">Панель индикаторов (свернуть/развернуть)</div>
   </div>
 
@@ -284,18 +284,17 @@ document.getElementById('typeBtn').onclick=()=>{
   lineSeries.applyOptions({visible:toLine});
 };
 document.getElementById('indBtn').onclick=()=>{
-  document.getElementById('indModal').classList.add('on');
+  const m=document.getElementById('indModal'); if(m) m.classList.add('on');
 };
-document.getElementById('indClose').onclick=()=>document.getElementById('indModal').classList.remove('on');
-document.getElementById('indApply').onclick=()=>{
-  const on20=document.getElementById('m_sma20').checked;
-  const on50=document.getElementById('m_sma50').checked;
-  const onVol=document.getElementById('m_vol').checked;
-  sma20.applyOptions({visible:on20}); sma50.applyOptions({visible:on50});
-  vol.applyOptions({visible:onVol});
-  if(on20) sma20.setData(calcSma(20));
-  if(on50) sma50.setData(calcSma(50));
-  document.getElementById('indModal').classList.remove('on');
+window.applyIndicators=()=>{
+  const on20=document.getElementById('m_sma20'), on50=document.getElementById('m_sma50'),
+        onVol=document.getElementById('m_vol'), modal=document.getElementById('indModal');
+  if(!on20||!on50||!onVol) return;
+  sma20.applyOptions({visible:on20.checked}); sma50.applyOptions({visible:on50.checked});
+  vol.applyOptions({visible:onVol.checked});
+  if(on20.checked) sma20.setData(calcSma(20));
+  if(on50.checked) sma50.setData(calcSma(50));
+  if(modal) modal.classList.remove('on');
 };
 const LAYOUTS=[['layout-swing','Свинг'],['layout-scalp','Скальпинг'],['layout-analyze','Анализ']];
 let layoutIdx=0;
@@ -666,6 +665,11 @@ document.body.insertAdjacentHTML('beforeend',
   '<b>Esc</b> — отмена рисования / закрыть окно &nbsp;·&nbsp; <b>F1</b> — эта шпаргалка<br>'+
   '<b>🔔</b> — режим алерта, затем клик по графику</div></div>');
 $('cheat').onclick=e=>{ if(e.target.id==='cheat') $('cheat').style.display='none'; };
+const modalEl=document.getElementById('indModal');
+if(modalEl){
+  document.getElementById('indClose').onclick=()=>modalEl.classList.remove('on');
+  document.getElementById('indApply').onclick=window.applyIndicators;
+}
 
 /* ============================================================
    ДВИЖОК PAPER TRADING: баланс 10 000 USDT, неттинг,

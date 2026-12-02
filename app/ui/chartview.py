@@ -26,8 +26,18 @@ MARKET_ROUTE = {
 }
 
 
+def normalize(symbol: str) -> str:
+    """BTCUSDT (так зовёт Binance) -> BTC-USDT (так зовёт OKX и наш API)."""
+    sym = (symbol or "").upper()
+    for quote in ("USDT", "USDC", "BUSD"):
+        if sym.endswith(quote) and "-" not in sym and len(sym) > len(quote):
+            return f"{sym[:-len(quote)]}-{quote}"
+    return sym
+
+
 def bars(symbol: str, tf: str = "1", limit: int = 300) -> list[dict]:
     """Свечи по инструменту: крипта — OKX, остальное — ISS с правильной площадкой."""
+    symbol = normalize(symbol)
     if "-" in symbol:
         return okx.candles(symbol, TF_CRYPTO.get(tf, "1m"), min(limit, 300))
     from app.data import moex_catalog

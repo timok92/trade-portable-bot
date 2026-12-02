@@ -136,10 +136,15 @@ def render(ctx: dict) -> str:
                   '<div class="d">Это не «всё хорошо» и не ноль — цикл не открывал позиций.</div>'
                   '<a class="btn" href="/journal">Открыть журнал →</a></div></div>')
 
-    comps = (_prot("Мозг (локальная модель)", 0 if brain_ok else 1, "Сервер модели на 8790.")
-             + _prot("Бот-исполнитель", 0 if bot_ok else 1, "Telegram-бот: жив или нет.")
-             + _prot("Kill-switch", 1 if status.get("stop") else 0, "Файл data/STOP.")
-             + _prot("Данные", 0 if status.get("data_rows") else 1, "Склад читается или пуст."))
+    def line(name: str, ok: bool, good: str, bad: str) -> str:
+        cls = "ok" if ok else "fired"
+        return (f'<div class="prot"><span class="name">{html.escape(name)}</span>'
+                f'<span class="state {cls}">{html.escape(good if ok else bad)}</span></div>')
+
+    comps = (line("Мозг (локальная модель)", brain_ok, "готов", "не поднят")
+             + line("Бот-исполнитель", bot_ok, "жив", "не отвечает")
+             + line("Kill-switch", not status.get("stop"), "не сработал", "сработал")
+             + line("Данные", bool(status.get("data_rows")), "склад читается", "склад пуст"))
 
     links = [("Обзор", "/"), ("Терминал", "/chart"), ("Стакан/лента", "/dom"),
              ("Дрейф", "/drift"), ("Риск", "/risk"), ("AI", "/ai"),
