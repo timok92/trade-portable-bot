@@ -628,7 +628,12 @@ def page_chart(ticker: str = "", tf: str = "") -> str:
     asset = ROOT / "app" / "ui" / "static" / "terminal.html"
     try:
         text = asset.read_text(encoding="utf-8")
-        return text.replace("<!--SYMBOLS-->", _symbol_options())
+        text = text.replace("<!--SYMBOLS-->", _symbol_options())
+        if ticker:
+            import re as _re
+            text = _re.sub(r'let SYM="[^"]*"', f'let SYM="{ticker.upper()}"', text, count=1)
+            text = _re.sub(r'let TF="[^"]*"', f'let TF="{tf or "1m"}"', text, count=1)
+        return text
     except OSError:
         return _shell("График", "/chart",
                       '<div class="empty">Нет файла app/ui/static/terminal.html</div>')
@@ -1140,25 +1145,37 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"ok": False, "reason": str(exc)})
             if path == "/api/asset-news":
                 sym = (qs.get("symbol", [""])[0] or "").upper()
-                item = moex_catalog.find(sym) or {}
-                COIN = {"BTC": "биткоин", "ETH": "эфир", "SOL": "Solana", "BNB": "Binance",
-                        "XRP": "Ripple"}
-                base = sym.split("-")[0].replace("USDT", "")
-                query = COIN.get(base) or (item.get("name") or sym).split("(")[0].strip() or sym
+                AKA = {"SBER": ["сбер"], "SBERP": ["сбер"], "GAZP": ["газпром"],
+                       "LKOH": ["лукойл"], "MTSS": ["мтс"], "MGNT": ["магнит"],
+                       "BTC": ["биткоин", "bitcoin"], "ETH": ["эфир", "ethereum"],
+                       "SOL": ["solana"], "BNB": ["binance"], "XRP": ["ripple", "xrp"],
+                       "USD": ["доллар", "usd"], "EUR": ["евро", "eur"],
+                       "CNY": ["юань", "cny"], "SI": ["доллар", "фьючерс"]}
+                base = sym.replace("USDT", "").replace("-USDT", "")
+                keys = AKA.get(base, [])
+                if not keys:
+                    item = moex_catalog.find(sym) or {}
+                    name = (item.get("name") or "").split("(")[0].strip().lower()
+                    if name and name != sym.lower():
+                        keys = [name.split()[0]]
                 try:
                     from app.llm import rag
-                    hits = rag.search(f"{query} {sym}", k=6)
+                    hits = rag.search(" ".join(keys) or sym, k=12) if keys else []
                 except Exception:
                     hits = []
-                if not hits:
-                    try:
-                        from app.llm import rag
-                        hits = rag.search("рынок", k=5)
-                    except Exception:
-                        hits = []
+                def in_title(row: dict) -> bool:
+                    title = (row.get("title") or "").lower()
+                    return any((k in title) if len(k) > 3 else (k in title.split()) for k in keys)
+
+                def in_body(row: dict) -> bool:
+                    text = ((row.get("title") or "") + " " + (row.get("body") or "")).lower()
+                    return any(k in text for k in keys)
+
+                titled = [h for h in hits if in_title(h)]
+                rows = (titled or [h for h in hits if in_body(h)])[:6]
                 return self._json([{"ts": h.get("ts", ""), "source": h.get("source", ""),
-                                    "title": h.get("title", ""),
-                                    "url": h.get("url", "")} for h in hits])
+                                    "title": h.get("title", ""), "url": h.get("url", "")}
+                                   for h in rows])
             if path == "/api/asset-analyze":
                 sym = (qs.get("symbol", [""])[0] or "").upper()
                 item = moex_catalog.find(sym) or {}

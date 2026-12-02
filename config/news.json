@@ -1,11 +1,38 @@
 {
-  "feeds": [
-    {"name": "РБК", "url": "https://rssexport.rbc.ru/rbcnews/news/30/full.rss"},
-    {"name": "Интерфакс", "url": "https://www.interfax.ru/rss.asp"},
-    {"name": "Лента", "url": "https://lenta.ru/rss/news"},
-    {"name": "Коммерсантъ", "url": "https://www.kommersant.ru/RSS/news.xml"},
-    {"name": "ТАСС", "url": "https://tass.ru/rss/v2.xml"}
-  ],
-  "limit_per_feed": 60,
-  "note": "Проверено 02.12.2026: все 5 фидов отдают 200. Тексты — только заголовок и анонс; полные статьи не копируются."
+ "feeds": [
+  {
+   "name": "РБК",
+   "url": "https://rssexport.rbc.ru/rbcnews/news/30/full.rss"
+  },
+  {
+   "name": "Интерфакс",
+   "url": "https://www.interfax.ru/rss.asp"
+  },
+  {
+   "name": "Лента",
+   "url": "https://lenta.ru/rss/news"
+  },
+  {
+   "name": "Коммерсантъ",
+   "url": "https://www.kommersant.ru/RSS/news.xml"
+  },
+  {
+   "name": "ТАСС",
+   "url": "https://tass.ru/rss/v2.xml"
+  },
+  {
+   "name": "Коммерсантъ · Бизнес",
+   "url": "https://www.kommersant.ru/RSS/section-business.xml"
+  },
+  {
+   "name": "Лента · Экономика",
+   "url": "https://lenta.ru/rss/news/economics"
+  },
+  {
+   "name": "Финам · Новости",
+   "url": "https://www.finam.ru/analysis/conews/rsspoint/"
+  }
+ ],
+ "limit_per_feed": 60,
+ "note": "Проверено 02.12.2026: все 5 фидов отдают 200. Тексты — только заголовок и анонс; полные статьи не копируются."
 }

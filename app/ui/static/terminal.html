@@ -270,6 +270,7 @@ let SYM="BTCUSDT", TF="1m", ws=null, demo=false, lastC=0, prevC=0, msgCount=0, w
 let book=[], sparkData={};
 
 /* ---------- График (Lightweight Charts) ---------- */
+$('symSelect').value=SYM;
 const chart=LightweightCharts.createChart($('chart'),{
   layout:{background:{color:'#0d1117'},textColor:'#8b949e'},
   grid:{vertLines:{color:'#1a2028'},horzLines:{color:'#1a2028'}},
@@ -433,6 +434,7 @@ async function loadHistory(){
       const d=await r.json();
       setBars(d);
       lastC=d.length?d[d.length-1].close:0; setStatus('moex','MOEX ISS (поллинг)');
+      renderWLMoex(); renderPrice();
       fetch('/api/bars?symbol='+SYM+'&tf=1d').then(r=>r.json()).then(day=>{
         if(day.length){ const o=day[day.length-1].open, c=lastC;
           const el=$('pctDay'); if(o){ const pc=(c-o)/o*100;
@@ -503,6 +505,7 @@ function handle(m){
 
 /* ---------- Цена в шапке ---------- */
 function renderPrice(){
+  var u=document.getElementById('unit'); if(u&&lastC) u.textContent='за 1 шт: '+lastC.toFixed(2);
   const el=$('lastPrice');
   if(prevC){ el.className=lastC>=prevC?'up':'dn'; onTick(lastC,prevC); }
   prevC=lastC; el.textContent=lastC.toFixed(2);
@@ -537,6 +540,19 @@ function addTrade(t){
   while($('tape').children.length>60) $('tape').lastChild.remove();
 }
 
+async function renderWLMoex(){
+  try{
+    const rows=await (await fetch('/api/instruments')).json();
+    const pick=rows.filter(function(r){return r.market==='stock'&&r.price;}).slice(0,8);
+    document.getElementById('wl').innerHTML=pick.map(function(r){
+      var cls=(r.change||0)>=0?'up':'dn';
+      return '<div class="wrow" data-sym="'+r.symbol+'" onclick="switchSym(this.dataset.sym)">'+
+        '<span class="t">'+r.symbol+'</span>'+
+        '<span class="p '+cls+'">'+(+r.price).toFixed(2)+'</span>'+
+        '<span class="q '+cls+'">'+(r.change>=0?'+':'')+(r.change||0).toFixed(2)+'%</span></div>';
+    }).join('');
+  }catch(e){}
+}
 /* ---------- Watchlist: спарклайны из историй цен ---------- */
 function renderWL(arr){
   const html=arr.filter(x=>['BTCUSDT','ETHUSDT','SOLUSDT','BNBUSDT','XRPUSDT'].includes(x.s))
