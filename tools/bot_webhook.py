@@ -29,6 +29,25 @@ def secret() -> str:
     return os.environ.get("BOT_WEBHOOK_SECRET") or "change-me"
 
 
+def tg_secret() -> str:
+    """Секрет заголовка Telegram: производный от токена бота.
+
+    Так секрет не нужно хранить в репозитории и не нужно читать из панели хостинга:
+    Telegram присылает его в X-Telegram-Bot-Api-Secret-Token, мы сравниваем.
+    """
+    import hashlib
+    tok = bot_env.token() or ""
+    return hashlib.sha256(f"tg-hook:{tok}".encode()).hexdigest()[:32]
+
+
+def path_ok(path: str, headers) -> bool:
+    if path.startswith(f"/tg/{secret()}"):
+        return True
+    if path.rstrip("/") in ("/tg", "/tg/hook"):
+        return (headers.get("X-Telegram-Bot-Api-Secret-Token") or "") == tg_secret()
+    return False
+
+
 def reply(update: dict) -> tuple[int, str]:
     msg = update.get("message") or {}
     chat = (msg.get("chat") or {}).get("id")
@@ -72,7 +91,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, "{}")
 
     def do_POST(self):                                  # noqa: N802
-        if not self.path.startswith(f"/tg/{secret()}"):
+        if not path_ok(self.path, self.headers):
             return self._send(403, "{}")
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b"{}"
@@ -91,7 +110,8 @@ def set_webhook(url: str) -> None:
     token = bot_env.token()
     if not token:
         raise SystemExit("нет TELEGRAM_BOT_TOKEN")
-    body = json.dumps({"url": url, "allowed_updates": ["message", "callback_query"]}).encode()
+    body = json.dumps({"url": url, "allowed_updates": ["message", "callback_query"],
+                       "secret_token": tg_secret()}).encode()
     req = urllib.request.Request(f"https://api.telegram.org/bot{token}/setWebhook",
                                  data=body, headers={"Content-Type": "application/json"})
     print(urllib.request.urlopen(req, timeout=20).read().decode())
