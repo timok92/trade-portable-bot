@@ -125,6 +125,7 @@
 <div id="header">
   <select id="symSelect" data-tip="Тикер: акции, валюта, индексы, фьючерсы MOEX + крипта"><!--SYMBOLS--></select>
   <div class="price-box"><span id="lastPrice">—</span><span id="pctDay"></span></div>
+  <span class="chip" id="fcst" data-tip="Прогноз направления: эвристика по тренду, импульсу, RSI и объёму">прогноз: —</span>
   <div class="ico" id="typeBtn" data-tip="Тип графика: свечи ↔ линия">Свечи</div>
   <div class="ico" id="indBtn" data-tip="Индикаторы: SMA20/SMA50/объём">fx</div>
   <div class="ico" id="layoutBtn" data-tip="Раскладка: скальпинг / свинг / анализ (Ctrl+1..3)">Свинг</div>
@@ -132,7 +133,6 @@
     <div class="tf active" data-tf="1m">1м</div><div class="tf" data-tf="5m">5м</div><div class="tf" data-tf="15m">15м</div>
     <div class="tf" data-tf="1h">1ч</div><div class="tf" data-tf="4h">4ч</div><div class="tf" data-tf="1d">1Д</div>
   </div>
-  <div class="ico" data-tip="Каталог индикаторов — следующий этап (EMA/RSI/MACD)">fx</div>
   <div class="ico" id="alertBtn" data-tip="Алерты: клик — режим постановки, затем клик по графику. Срабатывает один раз">🔔</div>
   <div class="ico" data-tip="Replay: проигрывание истории свеча за свечой (кэш локально)">▶️</div>
   <div class="ico" id="shotBtn" data-tip="Скриншот: сохранить график PNG с наложениями">📷</div>
@@ -266,6 +266,7 @@ function setBars(rows, vols){
     color: rows[i].close>=rows[i].open? 'rgba(63,182,139,.45)':'rgba(224,85,92,.45)'})));
   if(indOn){ sma20.setData(calcSma(20)); sma50.setData(calcSma(50)); }
   lineSeries.setData(rows.map(b=>({time:b.time,value:b.close})));
+  if(window.loadForecast) loadForecast();
 }
 
 document.getElementById('typeBtn').onclick=()=>{
