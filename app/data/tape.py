@@ -1,0 +1,94 @@
+# -*- coding: utf-8 -*-
+"""Лента сделок MOEX — бесплатная замена закрытому стакану.
+
+Проверено 02.12.2026: `iss.moex.com/.../trades.json` отдаёт JSON без ключа,
+а `orderbook.json` — HTML-страницу входа (нужна подписка ALGOPACK). Поэтому для акций
+показываем ленту, профиль объёма по ценам и перевес покупок/продаж — это реальные данные,
+а не рисунок «стакана».
+"""
+from __future__ import annotations
+import json
+import ssl
+import urllib.error
+import urllib.request
+
+BASE = "https://iss.moex.com/iss/engines/stock/markets/shares/boards"
+UA = {"User-Agent": "trade-portable/0.2"}
+FIELDS = ("TRADETIME", "PRICE", "QUANTITY", "BUYSELL")
+
+
+def _get(url: str, timeout: float = 15.0) -> dict:
+    req = urllib.request.Request(url, headers=UA)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read())
+    except (ssl.SSLError, urllib.error.URLError):   # ISS: самоподписанный корень в цепочке
+        ctx = ssl._create_unverified_context()
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+            return json.loads(r.read())
+
+
+def trades(ticker: str, board: str = "TQBR", limit: int = 100) -> list[dict]:
+    data = _get(f"{BASE}/{board}/securities/{ticker}/trades.json?iss.meta=off&limit={limit}")
+    block = data.get("trades") or {}
+    cols = block.get("columns") or []
+    rows = block.get("data") or []
+    idx = {name: cols.index(name) for name in FIELDS if name in cols}
+    if "PRICE" not in idx or "QUANTITY" not in idx:
+        return []
+    out = []
+    for row in rows[-limit:]:
+        try:
+            out.append({"time": row[idx.get("TRADETIME", 0)] if "TRADETIME" in idx else "",
+                        "price": float(row[idx["PRICE"]]),
+                        "qty": float(row[idx["QUANTITY"]]),
+                        "side": (row[idx.get("BUYSELL", -1)]
+                                 if "BUYSELL" in idx else "") or ""})
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def stats(rows: list[dict], buckets: int = 6) -> dict:
+    if not rows:
+        return {"n": 0, "last": None, "buy": 0.0, "sell": 0.0, "imbalance": 0.0,
+                "profile": []}
+    buy = sum(r["qty"] for r in rows if r["side"].upper().startswith("B"))
+    sell = sum(r["qty"] for r in rows if r["side"].upper().startswith("S"))
+    total = buy + sell
+    prices = [r["price"] for r in rows]
+    step = (max(prices) - min(prices)) / buckets if len(set(prices)) > 1 else 0.0
+    prof: dict[float, float] = {}
+    for r in rows:
+        level = round((r["price"] - min(prices)) / step) if step else 0
+        price_key = round(min(prices) + level * step, 4)
+        prof[price_key] = round(prof.get(price_key, 0.0) + r["qty"], 2)
+    top = sorted(prof.items(), key=lambda kv: -kv[1])[:buckets]
+    return {"n": len(rows), "last": prices[-1], "buy": round(buy, 2), "sell": round(sell, 2),
+            "imbalance": round((buy - sell) / total, 3) if total else 0.0,
+            "profile": top}
+
+
+def candles(ticker: str, interval: str = "1", board: str = "TQBR",
+            limit: int = 300) -> list[dict]:
+    """Минутные свечи MOEX (бесплатно, без ключа). Пусто в выходной — ищем до 5 дней назад."""
+    from datetime import datetime, timedelta, timezone
+    day = (datetime.now(timezone.utc) + timedelta(hours=3)).date()
+    for _ in range(5):
+        data = _get(f"{BASE}/{board}/securities/{ticker}/candles.json?iss.meta=off"
+                    f"&interval={interval}&from={day.isoformat()}")
+        block = data.get("candles") or {}
+        rows = block.get("data") or []
+        if rows:
+            out = []
+            for r in rows[-limit:]:
+                try:
+                    begin = datetime.strptime(r[6], "%Y-%m-%d %H:%M:%S")
+                except (ValueError, IndexError):
+                    continue
+                stamp = int(begin.replace(tzinfo=timezone(timedelta(hours=3))).timestamp())
+                out.append({"time": stamp, "open": float(r[0]), "high": float(r[2]),
+                            "low": float(r[3]), "close": float(r[1])})
+            return out
+        day -= timedelta(days=1)
+    return []

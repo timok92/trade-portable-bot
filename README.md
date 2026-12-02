@@ -130,15 +130,21 @@ SameSite=Strict, 12 ч), есть `/logout`.
 | Резерв стакана | `api.exchange.coinbase.com` | 200 | не нужен |
 | Прогнозные рынки | `gamma-api.polymarket.com` | 200 | не нужен |
 | Закрывающие кэфы | `football-data.co.uk` | 200 | не нужен |
+| **Лента сделок MOEX** | `iss.moex.com/.../trades.json` | **200** | нет |
+| **Минутные свечи MOEX** | `iss.moex.com/.../candles.json?interval=1` | **200** | нет |
+| **Живые кэфы 1/X/2** | `guest.api.arcadia.pinnacle.com` | **200** | нет |
 | Стакан MOEX | `iss.moex.com/.../orderbook` | HTML-вход | ALGOPACK |
 | Binance / Bybit | `api.binance.com`, `api.bybit.com` | 451 / 403 | — |
 
 График — `lightweight-charts 4.1.3` (161 КБ) лежит в `app/ui/static/`, отдаётся своим
 сервером: без CDN, работает без интернета, свечи тянуться с Kraken через `/api/ohlc`.
 
-Стакан (`/dom`): бесплатный публичный источник Kraken (Binance 451, Bybit 403, MOEX ISS
-отдаёт HTML вместо данных — проверено 02.12.2026). Для акций прямо написано, что DOM
-закрыт подпиской ALGOPACK, а не нарисован пустой экран.
+Стакан (`/dom`): крипта — реальный стакан Kraken; акции — `/dom?t=SBER` показывает минутные
+свечи ISS и ленту сделок с профилем объёма: стакан по акциям закрыт подпиской ALGOPACK,
+и вместо пустого экрана стоят реальные бесплатные данные.
+
+Кэфы: `/bet` — живые 1/X/2 с гостевого публичного API Pinnacle (без ключа, кэш 60 с)
+плюс прогнозные рынки Polymarket и бесплатный архив закрывающих кэфов.
 
 Ставки без денег и без ключей: `app/bet/lines.py` тянет закрывающие коэффициенты
 (football-data.co.uk), с дедупом и маржой; `tools/lines_fetch.py` → 6 лиг, 6 912 строк

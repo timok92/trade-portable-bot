@@ -22,12 +22,13 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from app.bet import journal as bets, lines, markets, odds as betmath
+from app.bet import journal as bets, lines, liveodds, markets, odds as betmath
 from app.core import killswitch
 from app.ui import dash
 from app.core.guard import Guard
 from app.core.identity import Identity
-from app.data import depth, store
+from app.data import depth, store, tape
+from app.ui import domviews
 from app.learn import session as learn
 from app.learn import store as learn_store
 from app.memory import calibration
@@ -332,7 +333,9 @@ def _svg_depth(book: dict) -> str:
 </svg>'''
 
 
-def page_dom() -> str:
+def page_dom(ticker: str = "") -> str:
+    if ticker.upper() in CONFIG["tickers"]:
+        return _shell(f"Стакан/лента: {ticker.upper()}", "/dom", domviews.stock_view(ticker.upper()))
     cfg = CONFIG.get("dom") or {}
     try:
         book = depth.fetch(cfg.get("pair", "XBTUSD"), int(cfg.get("depth", 8)))
@@ -748,6 +751,19 @@ def page_bet(message: str = "") -> str:
     if line_sum["total"]:
         body += _table(lines.sample(5), ["league", "date", "match", "h", "d", "a", "book", "margin"])
     try:
+        live = liveodds.live_moneyline(6)
+        if live:
+            body += ('<div class="sub" style="margin-top:16px">Живые кэфы: Pinnacle, гостевой '
+                     'публичный API (без ключа, кэш 60 с) · 1 / X / 2</div>')
+            body += _table([{"старт": m["start"].replace("T", " "), "лига": m["league"][:28],
+                             "матч": f"{m['home']} — {m['away']}",
+                             "1": m["odds"][0], "X": m["odds"][1] if len(m["odds"]) > 1 else "N/A",
+                             "2": m["odds"][2] if len(m["odds"]) > 2 else "N/A"} for m in live],
+                           ["старт", "лига", "матч", "1", "X", "2"])
+    except Exception:
+        body += ('<div class="empty" style="margin-top:16px">Живые кэфы недоступны: '
+                 'нет ответа от Pinnacle.</div>')
+    try:
         mkts = markets.fetch(5)
         body += ('<div class="sub" style="margin-top:16px">Прогнозные рынки (Polymarket, '
                  'публичное API — только информация)</div>')
@@ -804,10 +820,16 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
             return
         if path == "/api/ohlc" and _authed(self):
+            qs = parse_qs(urlparse(self.path).query)
+            symbol = (qs.get("symbol", [""])[0] or "").upper()
             try:
-                rows = depth.ohlc_rows((CONFIG.get("dom") or {}).get("pair", "XBTUSD"), 60, 96)
+                if symbol in CONFIG["tickers"]:
+                    rows = tape.candles(symbol, "1", limit=300)
+                else:
+                    rows = depth.ohlc_rows(
+                        symbol or (CONFIG.get("dom") or {}).get("pair", "XBTUSD"), 60, 96)
                 body = json.dumps(rows).encode()
-            except depth.DepthError:
+            except Exception:
                 body = b"[]"
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -852,6 +874,15 @@ class Handler(BaseHTTPRequestHandler):
                   "/learn": page_learn, "/bet": page_bet, "/calib": page_calib,
                   "/ai": page_ai,
                   "/duel": page_duel, "/bets": page_bets}
+        if path == "/dom" and "?" in self.path:
+            params = parse_qs(urlparse(self.path).query)
+            body = page_dom(params.get("t", [""])[0]).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path in ("/learn", "/bet", "/calib"):   # не startswith: "/bet" ловит "/bets"
             params = parse_qs(urlparse(self.path).query)
             msg = params.get("msg", [""])[0]

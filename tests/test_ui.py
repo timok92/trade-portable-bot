@@ -6,7 +6,7 @@ from app.ui import server as ui
 from app.ui.server import (page, page_ai, page_backtest, page_bets, page_control,
                            page_dashboard, page_duel, page_journal, page_positions,
                            page_protections, page_risk, page_strategies, page_why,
-                           page_dom, page_news, page_drift, journal_csv, serve, status)
+                           page_dom, page_news, page_drift, page_bet, journal_csv, serve, status)
 
 PAGES = ("/", "/positions", "/journal", "/backtest", "/strategies",
          "/protections", "/control", "/risk", "/drift", "/dom", "/news", "/ai",
@@ -267,3 +267,20 @@ def test_dashboard_has_status_strip():
     html = page_dashboard()
     assert "сводка:" in html and ("дрейф:" in html) and "мозг:" in html
     assert "altKey" in html          # горячие клавиши Alt+1..9 по меню
+
+
+def test_dom_stock_view_uses_tape(monkeypatch):
+    from app.data import tape
+    monkeypatch.setattr(tape, "candles", lambda *a, **k: [
+        {"time": 1796000000, "open": 1.0, "high": 2.0, "low": 0.5, "close": 1.5},
+        {"time": 1796000060, "open": 1.5, "high": 2.5, "low": 1.0, "close": 2.0}])
+    monkeypatch.setattr(tape, "trades", lambda *a, **k: [
+        {"time": "10:00", "price": 1.5, "qty": 10, "side": "B"}])
+    html = page_dom("SBER")
+    assert "Минутные свечи" in html and "Лента сделок" in html
+    assert "ALGOPACK" in html
+
+
+def test_bet_page_mentions_live_source_or_honest_absence():
+    html = page_bet()
+    assert ("Pinnacle" in html) or ("Живые кэфы недоступны" in html)
