@@ -68,3 +68,16 @@ def test_real_capital_is_manual_and_paper_untouched(tmp_path, monkeypatch):
     assert "150" in reply["text"]
     assert store["real"]["balance"] == 150000
     assert store["paper"]["balance"] is None, "тестовый капитал не должен меняться"
+
+
+def test_state_merge_prefers_newer_copy(tmp_path, monkeypatch):
+    """Локальный кэш и репозиторий не спорят: побеждает более свежая копия."""
+    from app.bot import alerts
+    monkeypatch.setattr(alerts.gh, "read", lambda path: {"seq": 2, "rows": [{"id": 2, "symbol": "OLD", "level": 1, "side": "above"}], "ts": 100})
+    assert alerts.rows() == [{"id": 2, "symbol": "OLD", "level": 1, "side": "above"}]
+    monkeypatch.setattr(alerts.gh, "read", lambda path: {"seq": 1, "rows": [], "ts": 100})
+    monkeypatch.setattr(alerts, "PATH", tmp_path / "alerts.json")
+    (tmp_path / "alerts.json").write_text(json.dumps({"seq": 3, "ts": 200,
+                                                      "rows": [{"id": 3, "symbol": "NEW", "level": 5, "side": "below"}]}),
+                                          encoding="utf-8")
+    assert alerts.rows()[0]["symbol"] == "NEW"

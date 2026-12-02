@@ -15,7 +15,8 @@ import urllib.request
 
 API = "https://api.github.com"
 REPO = "timok92/trade-portable-bot"
-BRANCH = "master"
+BRANCH = "state"          # состояние живёт в отдельной ветке: код и данные не конфликтуют
+BASE = "master"
 
 
 def _token() -> str:
@@ -24,6 +25,36 @@ def _token() -> str:
 
 def enabled() -> bool:
     return bool(_token())
+
+
+def ensure_branch() -> bool:
+    """Ветка состояния создаётся один раз от master."""
+    code, _ = _raw("GET", f"/repos/{REPO}/branches/{BRANCH}")
+    if code == 200:
+        return True
+    code, data = _raw("GET", f"/repos/{REPO}/git/ref/heads/{BASE}")
+    sha = ((data or {}).get("object") or {}).get("sha")
+    if not sha:
+        return False
+    code, _ = _raw("POST", f"/repos/{REPO}/git/refs",
+                   {"ref": f"refs/heads/{BRANCH}", "sha": sha})
+    return code in (200, 201)
+
+
+def _raw(method: str, path: str, payload: dict | None = None) -> tuple[int, dict]:
+    url = API + path
+    data = json.dumps(payload).encode() if payload else None
+    req = urllib.request.Request(url, data=data, method=method)
+    req.add_header("Authorization", f"Bearer {_token()}")
+    req.add_header("Accept", "application/vnd.github+json")
+    req.add_header("User-Agent", "trade-portable-bot")
+    if data:
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return resp.status, json.loads(resp.read().decode() or "{}")
+    except urllib.error.HTTPError as exc:
+        return exc.code, {}
 
 
 def _request(method: str, path: str, payload: dict | None = None) -> tuple[int, dict]:
@@ -57,6 +88,7 @@ def read(path: str) -> dict | None:
 def write(path: str, payload: dict, message: str) -> bool:
     if not enabled():
         return False
+    ensure_branch()
     code, data = _request("GET", path)
     sha = data.get("sha") if code == 200 else None
     body = {"message": message, "branch": BRANCH,

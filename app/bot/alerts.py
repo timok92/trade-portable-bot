@@ -16,22 +16,42 @@ PATH = ROOT / "data" / "bot_alerts.json"
 GH_PATH = "state/alerts.json"
 
 
+def _stamp(data: dict) -> float:
+    try:
+        return float(data.get("ts") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _read_local(file: Path) -> dict | None:
+    if not file.exists():
+        return None
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+        return {"seq": int(data.get("seq", 0)), "rows": list(data.get("rows", [])),
+                "ts": data.get("ts", 0)}
+    except (OSError, ValueError):
+        return None
+
+
 def _load(path: Path | None = None) -> dict:
+    """Один источник истины — свежая копия: локальный кэш или репозиторий."""
     file = Path(path or PATH)
-    if path is None:
-        remote = gh.read(GH_PATH)
-        if remote and remote.get("rows") is not None:
-            return {"seq": int(remote.get("seq", 0)), "rows": list(remote["rows"])}
-    if file.exists():
-        try:
-            data = json.loads(file.read_text(encoding="utf-8"))
-            return {"seq": int(data.get("seq", 0)), "rows": list(data.get("rows", []))}
-        except (OSError, ValueError):
-            pass
-    return {"seq": 0, "rows": []}
+    local = _read_local(file)
+    if path is not None:
+        return local or {"seq": 0, "rows": [], "ts": 0}
+    remote = gh.read(GH_PATH)
+    if remote is not None:
+        remote = {"seq": int(remote.get("seq", 0)), "rows": list(remote.get("rows", [])),
+                  "ts": remote.get("ts", 0)}
+    if remote and local:
+        return remote if _stamp(remote) >= _stamp(local) else local
+    return remote or local or {"seq": 0, "rows": [], "ts": 0}
 
 
 def _save(data: dict, path: Path | None = None) -> None:
+    import time as _time
+    data["ts"] = _time.time()
     file = Path(path or PATH)
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
