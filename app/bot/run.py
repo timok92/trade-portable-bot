@@ -84,7 +84,11 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="trade_bot")
     ap.add_argument("--send", metavar="TEXT")
     ap.add_argument("--doctor", action="store_true")
+    ap.add_argument("--selftest", action="store_true", help="проверка кнопок и маршрутов без сети")
     args = ap.parse_args(argv)
+    if args.selftest:
+        from tools import bot_selftest
+        return bot_selftest.run()
     if args.doctor:
         print("token:", bool(bot_env.token()), "| allowed:", len(bot_env.allowed_ids()))
         return 0

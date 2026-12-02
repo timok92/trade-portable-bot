@@ -75,8 +75,19 @@ def run() -> int:
               len(fired) == 1 and not alerts.rows(base / "data" / "bot_alerts.json"))
         check("алерт: текст уведомления", "SBER" in alerts.text_for(fired[0]))
 
+        # команды-маршруты: текст команды должен отвечать, а не теряться (был мёртвый /settings)
+        for cmd in ("/status", "/settings", "/quotes", "/alerts", "/news", "/portfolio", "/paper"):
+            reply = handlers.handle(_upd(cmd), root=base)
+            text = reply.get("text") if isinstance(reply, dict) else (reply or "")
+            check(f"команда {cmd} отвечает", len((text or "").strip()) > 10)
+
         unknown = handlers.handle(_upd("ыыыыы"), root=base)
         check("неизвестный текст: нет падения", unknown is None or isinstance(unknown, (str, dict)))
+
+    from app.core import accounts
+    acc = accounts.load()
+    check("капиталы: тестовый и реальный разделены",
+          any(k in acc for k in ("test", "paper")), f"ключи: {sorted(acc)}")
 
     failed = [c for c in checks if not c[1]]
     for name, ok, detail in checks:

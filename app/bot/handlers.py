@@ -432,6 +432,10 @@ def handle(update: dict, root: Path | None = None):
         return _portfolio_reply(base)
     if cmd == "/paper":
         return _paper_reply(base)
+    if cmd in ("/settings", "/config"):
+        return _settings_reply(base)
+    if cmd in ("/watch", "/watchlist"):
+        return _quotes_reply(base)
     if cmd == "/real" and arg:
         return _set_real(base, arg)
 
