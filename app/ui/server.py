@@ -889,8 +889,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/status":
                 return self._json(status())
             if path == "/api/bars":
+                tf_raw = qs.get("tf", ["1"])[0]
+                tf_norm = {"1m": "1", "5m": "5", "15m": "15", "1h": "60",
+                           "4h": "60", "1d": "1D"}.get(tf_raw, tf_raw)
                 try:
-                    payload = chartview.bars(symbol, qs.get("tf", ["1"])[0], 300)
+                    payload = chartview.bars(symbol, tf_norm, 300)
                 except Exception:
                     payload = []
                 return self._json(payload)

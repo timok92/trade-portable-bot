@@ -71,27 +71,32 @@ def stats(rows: list[dict], buckets: int = 6) -> dict:
 
 def iss_candles(secid: str, engine: str = "stock", market: str = "shares",
                 board: str = "TQBR", interval: str = "1", limit: int = 300) -> list[dict]:
-    """Минутные свечи MOEX (бесплатно, без ключа). Пусто в выходной — ищем до 5 дней назад."""
+    """Свечи ISS для акций и фьючерсов. У FORTS нет boards-сегмента — путь другой."""
     from datetime import datetime, timedelta, timezone
-    day = (datetime.now(timezone.utc) + timedelta(hours=3)).date()
-    for _ in range(5):
-        data = _get(f"https://iss.moex.com/iss/engines/{engine}/markets/{market}/boards/"
-                    f"{board}/securities/{secid}/candles.json?iss.meta=off"
-                    f"&interval={interval}&from={day.isoformat()}")
-        block = data.get("candles") or {}
-        rows = block.get("data") or []
-        if rows:
-            out = []
-            for r in rows[-limit:]:
-                try:
-                    begin = datetime.strptime(r[6], "%Y-%m-%d %H:%M:%S")
-                except (ValueError, IndexError):
-                    continue
-                stamp = int(begin.replace(tzinfo=timezone(timedelta(hours=3))).timestamp())
-                out.append({"time": stamp, "open": float(r[0]), "high": float(r[2]),
-                            "low": float(r[3]), "close": float(r[1])})
-            return out
-        day -= timedelta(days=1)
+    horizon = {"1": 6, "10": 12, "60": 120, "24": 420}.get(str(interval), 12)
+    today = (datetime.now(timezone.utc) + timedelta(hours=3)).date()
+    prefix = f"https://iss.moex.com/iss/engines/{engine}/markets/{market}"
+    if engine != "futures" and board:
+        prefix += f"/boards/{board}"
+    # Один запрос сразу с нужной глубиной: иначе дневной интервал отдаёт единственный бар «сегодня»
+    starts = [today - timedelta(days=horizon), today - timedelta(days=2 * horizon)]
+    starts += [today - timedelta(days=d) for d in range(1, 8)]
+    for start_day in starts:
+        data = _get(f"{prefix}/securities/{secid}/candles.json?iss.meta=off"
+                    f"&interval={interval}&from={start_day.isoformat()}")
+        rows = (data.get("candles") or {}).get("data") or []
+        if not rows:
+            continue
+        out = []
+        for r in rows[-limit:]:
+            try:
+                begin = datetime.strptime(r[6], "%Y-%m-%d %H:%M:%S")
+            except (ValueError, IndexError):
+                continue
+            stamp = int(begin.replace(tzinfo=timezone(timedelta(hours=3))).timestamp())
+            out.append({"time": stamp, "open": float(r[0]), "high": float(r[2]),
+                        "low": float(r[3]), "close": float(r[1])})
+        return out
     return []
 
 
