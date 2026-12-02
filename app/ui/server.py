@@ -161,13 +161,13 @@ def _num(value, unit: str = "") -> str:
 def _shell(title, active, body):
     s = status()
     groups = [
-        ("Обзор", [("/", "Дашборд"), ("/chart", "График")]),
-        ("Анализ", [("/terminal", "Терминал"), ("/dom", "Стакан/лента"), ("/news", "Новости"),
+        ("Обзор", [("/", "Дашборд"), ("/chart", "Терминал")]),
+        ("Анализ", [("/dom", "Стакан/лента"), ("/news", "Новости"),
                     ("/drift", "Дрейф"), ("/risk", "Риск"), ("/ai", "AI")]),
         ("Торговля", [("/positions", "Позиции"), ("/journal", "Журнал"),
                       ("/backtest", "Бэктест"), ("/protections", "Защиты"),
                       ("/strategies", "Профили"), ("/duel", "A/B")]),
-        ("Ставки", [("/events", "События"), ("/bet", "Купить/журнал"), ("/bets", "Архив линии")]),
+        ("Ставки", [("/events", "События"), ("/bet", "Ставки и линия")]),
         ("Обучение", [("/learn", "Карточки"), ("/calib", "Калибровка")]),
         ("Управление", [("/control", "Состояние")]),
     ]
@@ -473,58 +473,13 @@ def journal_csv() -> str:
 
 
 def page_chart(ticker: str = "", tf: str = "") -> str:
-    prefs = ui_state.load()
-    symbol = (ticker or prefs["symbol"]).upper()
-    tf = tf or prefs["tf"]
+    """Терминал v4 (canvas-рисование, алерты, DOM, лента) из static/terminal.html."""
+    asset = ROOT / "app" / "ui" / "static" / "terminal.html"
     try:
-        rows = chartview.bars(symbol, tf, 300)
-    except Exception:
-        rows = []
-    if ticker or tf:
-        prefs = ui_state.save({"symbol": symbol, "tf": tf})
-    market_cfg = CONFIG.get("terminal") or {}
-    items = ([{"sym": s, "market": "stock"} for s in market_cfg.get("stocks", CONFIG["tickers"])]
-             + [{"sym": s, "market": "futures"} for s in market_cfg.get("futures", [])]
-             + [{"sym": s, "market": "crypto"} for s in market_cfg.get("crypto", [])])
-    dom = ""
-    if "-" in symbol:
-        try:
-            book = depth.fetch(symbol, 10)
-            rows_html = "".join(
-                f"<div class='domrow ask' data-price='{p}' data-side='sell'>"
-                f"<span>{p}</span><span>{v}</span></div>" for p, v in book["asks"][::-1])
-            rows_html += "".join(
-                f"<div class='domrow bid' data-price='{p}' data-side='buy'>"
-                f"<span>{p}</span><span>{v}</span></div>" for p, v in book["bids"])
-            dom = (rows_html + f"<div class='muted' style='margin-top:6px'>спред "
-                   f"{book['spread_bp']} б.п. · клик по строке — цена в заявку</div>")
-        except depth.DepthError as exc:
-            dom = f"<div class='empty'>{html.escape(str(exc))}</div>"
-    elif symbol in CONFIG["tickers"]:
-        try:
-            trades = tape.trades(symbol, limit=10)
-            dom = "".join(
-                f"<div class='domrow {'bid' if r['side'].upper().startswith('B') else 'ask'}'>"
-                f"<span>{r['time']}</span><span>{r['price']} × {r['qty']}</span></div>"
-                for r in reversed(trades)) or                 "<div class='muted'>Лента пуста: рынок закрыт (ISS отдаёт текущую сессию).</div>"
-        except Exception:
-            dom = "<div class='empty'>Лента недоступна: ISS не ответил.</div>"
-    st = _load_state() or {}
-    log_tail = ""
-    try:
-        log_file = ROOT / "logs" / "watchdog.log"
-        if log_file.exists():
-            log_tail = "".join(log_file.read_text(encoding="utf-8").splitlines()[-6:])
+        return asset.read_text(encoding="utf-8")
     except OSError:
-        pass
-    body = chartview.render({
-        "symbol": symbol, "tf": tf, "rows": rows, "prefs": prefs,
-        "watch": chartview.watch_rows(items), "dom": dom,
-        "positions": st.get("positions") or [], "journal": st.get("journal") or [],
-        "log": log_tail, "trading": "ОСТАНОВЛЕНЫ" if killswitch.stopped() else "разрешены",
-        "data_time": dash.msk(rows[-1].get("time")) if rows else "",
-        "futures": symbol.upper() in (market_cfg.get("futures") or [])})
-    return _shell("График", "/chart", body)
+        return _shell("График", "/chart",
+                      '<div class="empty">Нет файла app/ui/static/terminal.html</div>')
 
 
 def page_terminal(ticker: str = "", note: str = "") -> str:
@@ -1035,10 +990,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send_html(body)
             return
         if path == "/terminal":
-            params = parse_qs(urlparse(self.path).query)
-            body = page_terminal(params.get("t", [""])[0], params.get("msg", [""])[0]).encode()
-            self._send_html(body)
-            return
+            return _redirect(self, "/chart")
         if path == "/events":
             params = parse_qs(urlparse(self.path).query)
             stake_raw = params.get("stake", [""])[0]

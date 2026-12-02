@@ -297,10 +297,14 @@ def test_order_ticket_goes_through_gate(tmp_path):
         jar = http.cookiejar.CookieJar()
         op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
         op.open(f"{base}/setup", data=b"password=testpass123&repeat=testpass123", timeout=5)
-        html = op.open(f"{base}/order",
-                       data=b"ticker=SBER&entry=100&stop=99&target=100.4&p=0.9",
-                       timeout=10).read().decode()
-        assert "FAIL" in html and "R:R" not in html.split("FAIL")[0]
+        import json as _json
+        req = urllib.request.Request(
+            f"{base}/api/trade",
+            data=_json.dumps({"symbol": "SBER", "price": 100, "stop": 99,
+                              "target": 100.4, "qty": 1}).encode(),
+            headers={"Content-Type": "application/json"})
+        verdict = _json.loads(op.open(req, timeout=10).read())
+        assert verdict["verdict"] == "FAIL" and verdict["rr"] < 1.5
     finally:
         srv.shutdown()
         srv.server_close()

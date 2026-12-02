@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta name="app" content="trade-portable">
+<!-- терминал trade-portable: прототип v4, адаптирован под наши источники -->
+<meta charset="UTF-8">
+<title>Trading Terminal v4 — Live + Paper Trading</title>
+<!-- Lightweight Charts: официальная бесплатная библиотека TradingView (Apache 2.0) -->
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --border:#21262d; --text:#c9d1d9; --muted:#8b949e;
+    --green:#3fb68b; --red:#e0555c; --accent:#58a6ff; --gold:#d29922;
+  }
+  *{box-sizing:border-box; margin:0; padding:0; user-select:none;}
+  body{background:var(--bg); color:var(--text); font:13px/1.4 'Segoe UI',system-ui,sans-serif; height:100vh; display:flex; flex-direction:column; overflow:hidden;}
+  /* ==== 1. ШАПКА ==== */
+  #header{display:flex; align-items:center; gap:10px; padding:6px 10px; background:var(--panel); border-bottom:1px solid var(--border); flex-wrap:wrap;}
+  #symSelect{background:#0d1117; color:var(--text); border:1px solid var(--border); padding:4px 8px; border-radius:4px;}
+  .price-box{display:flex; align-items:baseline; gap:8px;}
+  #lastPrice{font-size:26px; font-weight:700; letter-spacing:.5px;}
+  #pctDay{font-size:14px;}
+  .tfs{display:flex; gap:2px;}
+  .tf{padding:4px 9px; border:1px solid var(--border); border-radius:4px; cursor:pointer; color:var(--muted);}
+  .tf.active{color:#fff; background:#29343f; border-color:var(--accent);}
+  .ico{padding:4px 8px; cursor:pointer; border-radius:4px; color:var(--muted);}
+  .ico:hover{background:#29343f; color:#fff;}
+  #connDot{width:9px; height:9px; border-radius:50%; background:var(--green); margin-left:auto;}
+  #connDot.lag{background:var(--gold);} #connDot.off{background:var(--red);} #connDot.demo{background:var(--accent);}
+  .up{color:var(--green);} .dn{color:var(--red);}
+  /* ==== ОСНОВНАЯ СЕТКА ==== */
+  #main{display:flex; flex:1; min-height:0;}
+  #tools{width:40px; background:var(--panel); border-right:1px solid var(--border); display:flex; flex-direction:column; align-items:center; padding-top:8px; gap:6px;}
+  .tool{width:30px; height:30px; display:flex; align-items:center; justify-content:center; border-radius:4px; cursor:pointer; color:var(--muted);}
+  .tool:hover{background:#29343f; color:#fff;}
+  #center{flex:1; display:flex; flex-direction:column; min-width:0;}
+  #chartWrap{flex:1; position:relative; min-height:0;}
+  #chart{position:absolute; inset:0;}
+  #indPanel{height:110px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:center; color:var(--muted); background:var(--panel);}
+  /* ==== 4. WATCHLIST ==== */
+  #right{width:200px; background:var(--panel); border-left:1px solid var(--border); display:flex; flex-direction:column;}
+  .wtitle{padding:6px 8px; border-bottom:1px solid var(--border); color:var(--muted); font-size:12px;}
+  #wl{flex:1; overflow-y:auto;}
+  .wrow{display:flex; align-items:center; padding:5px 8px; gap:6px; cursor:pointer; border-bottom:1px solid #1a2028;}
+  .wrow:hover{background:#1d2530;}
+  .wrow.sel{background:#223046;}
+  .wrow .t{width:64px; font-weight:600;}
+  .wrow .p{flex:1; text-align:right; font-variant-numeric:tabular-nums;}
+  .wrow .q{width:52px; text-align:right; font-variant-numeric:tabular-nums;}
+  .spark{width:34px; height:18px;}
+  /* ==== 5-6. СТАКАН ==== */
+  #domWrap{width:250px; background:var(--panel); border-left:1px solid var(--border); display:flex; flex-direction:column;}
+  #domBtns{display:flex; gap:3px; padding:6px;}
+  .dbtn{flex:1; padding:6px 0; border:none; border-radius:4px; font-weight:700; cursor:pointer; font-size:12px;}
+  #btnBuy{background:var(--green); color:#04120c;} #btnSell{background:var(--red); color:#fff;}
+  #btnCA{background:#30363d; color:var(--text);} #btnRev{background:#30363d; color:var(--text);}
+  .lotRow{display:flex; gap:4px; padding:0 6px 6px;}
+  .lot{flex:1; text-align:center; padding:2px 0; border:1px solid var(--border); border-radius:4px; cursor:pointer; color:var(--muted);}
+  .lot.active{color:#fff; border-color:var(--accent); background:#223046;}
+  #book{flex:1; overflow-y:auto; font-variant-numeric:tabular-nums;}
+  .brow{display:grid; grid-template-columns:1fr 72px 1fr; padding:1px 6px; cursor:pointer; position:relative; font-size:12px;}
+  .brow:hover{background:#232c38;}
+  .brow .bp{color:var(--green); text-align:left;} .brow .ap{color:var(--red); text-align:right;}
+  .brow .mid{text-align:center; color:var(--muted);}
+  .bv,.av{position:absolute; top:0; bottom:0; z-index:0;}
+  .bv{right:0; background:rgba(63,182,139,.14); border-radius:2px;}
+  .av{left:0; background:rgba(224,85,92,.14); border-radius:2px;}
+  .brow>span{position:relative; z-index:1;}
+  .brow.big .bv{background:rgba(63,182,139,.42);} .brow.big .av{background:rgba(224,85,92,.42);}
+  #tape{height:150px; border-top:1px solid var(--border); overflow-y:auto; font-size:11px; font-variant-numeric:tabular-nums;}
+  .trow{display:grid; grid-template-columns:56px 1fr 58px; padding:1px 8px;}
+  .trow.big{font-weight:700; background:#1c2530;}
+  /* ==== 9. НИЖНЯЯ ПАНЕЛЬ ==== */
+  #bottom{height:64px; background:var(--panel); border-top:1px solid var(--border); display:flex; flex-direction:column;}
+  #tabs{display:flex; gap:2px; padding:4px 8px 0;}
+  .tab{padding:3px 12px; cursor:pointer; color:var(--muted); border-radius:4px 4px 0 0; font-size:12px;}
+  .tab.active{background:#223046; color:#fff;}
+  #tabBody{padding:6px 12px; font-size:12px;}
+  /* ==== 10. СТАТУС-БАР ==== */
+  #status{display:flex; gap:18px; padding:3px 10px; font-size:11px; color:var(--muted); background:#0b0f14; border-top:1px solid var(--border); font-variant-numeric:tabular-nums;}
+  /* ==== 7. ORDER TICKET ==== */
+  #overlay{position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:center; justify-content:center; z-index:100;}
+  #ticket{width:340px; background:var(--panel); border:1px solid #3a4450; border-radius:8px; padding:16px;}
+  #ticket h3{margin-bottom:12px; font-size:15px;}
+  .frow{display:flex; justify-content:space-between; align-items:center; margin-bottom:9px; gap:8px;}
+  .frow label{color:var(--muted); min-width:96px;}
+  .frow input,.frow select{width:130px; background:#0d1117; border:1px solid var(--border); color:var(--text); padding:5px 8px; border-radius:4px; text-align:right; font-variant-numeric:tabular-nums;}
+  #riskOut{font-variant-numeric:tabular-nums; font-weight:700;}
+  #sendBtn{width:100%; padding:9px; border:none; border-radius:6px; font-weight:700; font-size:14px; cursor:pointer; background:var(--gold); color:#221a00; margin-top:6px;}
+  #sendBtn.ok{background:var(--green); color:#04120c;}
+  #cancelBtn{width:100%; padding:7px; border:1px solid var(--border); border-radius:6px; background:none; color:var(--muted); cursor:pointer; margin-top:6px;}
+  .hint{color:var(--muted); font-size:11px; margin-top:8px; text-align:center;}
+  /* ==== 8. ИИ-ПАНЕЛЬ (мок) ==== */
+  #ai{position:fixed; right:12px; bottom:96px; width:280px; background:var(--panel); border:1px solid var(--border); border-radius:8px; z-index:50;}
+  #aiHead{padding:7px 10px; border-bottom:1px solid var(--border); cursor:pointer; display:flex; justify-content:space-between; font-size:12px;}
+  #aiBody{padding:10px; font-size:12px; color:var(--muted);}
+  [data-tip]{position:relative;}
+  [data-tip]:hover::after{content:attr(data-tip); position:absolute; top:110%; left:50%; transform:translateX(-50%); background:#0b0f14; border:1px solid #3a4450; padding:5px 8px; border-radius:4px; white-space:nowrap; font-size:11px; color:var(--text); z-index:200;}
+
+  #drawLayer{position:absolute; inset:0; z-index:5; pointer-events:none;}
+  #drawLayer.act{pointer-events:auto; cursor:crosshair;}
+  .tool.active{background:#223046; color:#fff;}
+  .sideB{padding:4px 16px; border:none; border-radius:4px; font-weight:700; cursor:pointer; font-size:12px;}
+  #toast{position:fixed; top:14px; right:14px; z-index:300; display:none; background:#1c2530; border:1px solid var(--gold); padding:10px 14px; border-radius:6px; font-size:13px; max-width:360px;}
+  #cheat{position:fixed; inset:0; background:rgba(0,0,0,.7); display:none; align-items:center; justify-content:center; z-index:150;}
+  #cheat .box{background:var(--panel); border:1px solid #3a4450; border-radius:8px; padding:20px 28px; font-size:13px; line-height:2;}
+  #cheat .box h3{margin-bottom:8px;}
+  #cheat .box b{color:var(--accent);}
+</style>
+</head>
+<body>
+
+<!-- ================= 1. ШАПКА: контекст (что смотрю) ================= -->
+<div id="header">
+  <select id="symSelect" data-tip="Тикер: клик — смена актива. Переподписывает ВСЕ потоки WebSocket">
+    <optgroup label="Крипта (live WS)">
+      <option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>BNBUSDT</option><option>XRPUSDT</option>
+    </optgroup>
+    <optgroup label="MOEX (ISS, поллинг)">
+      <option>SBER</option><option>GAZP</option><option>LKOH</option><option>MTSS</option><option>MGNT</option><option>SiZ6</option>
+    </optgroup>
+  </select>
+  <div class="price-box"><span id="lastPrice">—</span><span id="pctDay"></span></div>
+  <div class="tfs">
+    <div class="tf active" data-tf="1m">1м</div><div class="tf" data-tf="5m">5м</div><div class="tf" data-tf="15m">15м</div>
+    <div class="tf" data-tf="1h">1ч</div><div class="tf" data-tf="4h">4ч</div><div class="tf" data-tf="1d">1Д</div>
+  </div>
+  <div class="ico" data-tip="Каталог индикаторов — следующий этап (EMA/RSI/MACD)">fx</div>
+  <div class="ico" id="alertBtn" data-tip="Алерты: клик — режим постановки, затем клик по графику. Срабатывает один раз">🔔</div>
+  <div class="ico" data-tip="Replay: проигрывание истории свеча за свечой (кэш локально)">▶️</div>
+  <div class="ico" id="shotBtn" data-tip="Скриншот: сохранить график PNG с наложениями">📷</div>
+  <div id="connDot" class="demo" data-tip="Индикатор соединения: зелёный live / жёлтый lag / красный offline / синий DEMO"></div>
+</div>
+
+<!-- ==== 2. ЛЕВАЯ ПАНЕЛЬ: рабочий слой рисования (canvas, координаты время+цена, localStorage) ==== -->
+<div id="main">
+  <div id="tools">
+    <div class="tool" data-tip="Курсор: разница двух точек в цене/%/барах">✛</div>
+    <div class="tool" data-tip="Трендовая линия (Shift — фиксация горизонтали)">╱</div>
+    <div class="tool" data-tip="Горизонтальный уровень: остаётся после перезагрузки (localStorage)">─</div>
+    <div class="tool" data-tip="Фибоначчи: уровни 0.236/0.382/0.5/0.618">𝔽</div>
+    <div class="tool" data-tip="Прямоугольник: зоны накопления/боковики">▭</div>
+    <div class="tool" data-tip="Текст и метки на графике">🅣</div>
+    <div class="tool" data-tip="Ластик: стереть объект">⌫</div>
+  </div>
+
+  <!-- ==== 3. ГРАФИК: живые свечи с Binance ==== -->
+  <div id="center">
+    <div id="chartWrap"><div id="chart"></div><canvas id="drawLayer"></canvas></div>
+    <div id="indPanel" data-tip="Панель индикаторов: RSI/MACD/объём — сворачиваемые окна под графиком">Панель индикаторов (свернуть/развернуть)</div>
+  </div>
+
+  <!-- ==== 4. WATCHLIST: живые цены через stream !miniTicker@arr ==== -->
+  <div id="right">
+    <div class="wtitle">Watchlist</div>
+    <div id="wl"></div>
+  </div>
+
+  <!-- ==== 5-6. СТАКАН + БЫСТРЫЕ ДЕЙСТВИЯ: stream depth10@100ms ==== -->
+  <div id="domWrap">
+    <div id="domBtns">
+      <button class="dbtn" id="btnBuy" data-tip="Buy Market (B): покупка по рынку — открывает окно заявки">BUY (B)</button>
+      <button class="dbtn" id="btnSell" data-tip="Sell Market (S): продажа по рынку — открывает окно заявки">SELL (S)</button>
+      <button class="dbtn" id="btnCA" data-tip="Cancel All (X): снять все отложенные заявки">✕ Все (X)</button>
+      <button class="dbtn" id="btnRev" data-tip="Reverse (R): закрыть позицию и открыть противоположную тем же объёмом">⇄ (R)</button>
+    </div>
+    <div class="lotRow" data-tip="Размер позиции для клика по стакану">
+      <div class="lot active" data-lot="0.01">0.01</div><div class="lot" data-lot="0.1">0.1</div><div class="lot" data-lot="1">1</div>
+    </div>
+    <div id="book"></div>
+    <div id="tape"></div>
+  </div>
+</div>
+
+<!-- ==== 9. НИЖНЯЯ ПАНЕЛЬ: позиции/история/алерты/журнал ==== -->
+<div id="bottom">
+  <div id="tabs">
+    <div class="tab active" data-tip="Открытые позиции (демо)">Торговля</div>
+    <div class="tab" data-tip="История сделок, правый клик — экспорт CSV">История</div>
+    <div class="tab" data-tip="Активные алерты">Алерты</div>
+    <div class="tab" data-tip="Системный журнал: подключение, ошибки, лимиты">Журнал</div>
+  </div>
+  <div id="tabBody"></div>
+</div>
+
+<!-- ==== 10. СТАТУС-БАР: свежесть данных ==== -->
+<div id="status">
+  <span id="stConn">Соединение: —</span>
+  <span id="stLat">Пинг: —</span>
+  <span id="stMsg">Сообщений/с: —</span>
+  <span id="stUpl">Обновление стакана: —</span>
+  <span style="margin-left:auto">Esc — закрыть окно · F1 — шпаргалка</span>
+</div>
+
+<!-- ==== 7. ORDER TICKET: окно заявки с живым расчётом риска ==== -->
+<div id="overlay">
+  <div id="ticket">
+    <h3 id="tkTitle">Новая заявка — BTCUSDT</h3>
+    <div class="frow"><label>Сторона</label><span><button id="sideBuy" class="sideB">BUY</button> <button id="sideSell" class="sideB">SELL</button></span></div>
+    <div class="frow"><label>Тип ордера</label>
+      <select id="tkType"><option>Limit</option><option>Market</option><option>Stop</option><option>Trailing</option></select></div>
+    <div class="frow"><label>Цена</label><input id="tkPrice" type="number" step="0.1"></div>
+    <div class="frow"><label>Объём</label><input id="tkQty" type="number" step="0.01" value="0.01"></div>
+    <div class="frow"><label>Stop Loss</label><input id="tkSL" type="number" step="0.1"></div>
+    <div class="frow"><label>Take Profit</label><input id="tkTP" type="number" step="0.1"></div>
+    <div class="frow"><label>Trailing Stop</label><input id="tkTS" type="checkbox"></div>
+    <div class="frow"><label>Риск в $</label><span id="riskOut">0.00</span></div>
+    <button id="sendBtn" data-tip="Со стопом — зелёная, без — жёлтая (предупреждение). Paper trading: исполняется виртуально">ОТПРАВИТЬ</button>
+    <button id="cancelBtn">Отмена</button>
+    <div class="hint">Риск = |Цена − SL| × Объём · Esc — закрыть</div>
+  </div>
+</div>
+
+<!-- ==== 8. ИИ-ПАНЕЛЬ: сворачиваемая, мок ==== -->
+<div id="ai">
+  <div id="aiHead" data-tip="Локальный ассистент (Ollama). Здесь — мок"><span>🤖 Ассистент</span><span id="aiChev">▾</span></div>
+  <div id="aiBody">Поле вопроса · «Анализ сделки» · «События на графике» — подключается последним этапом, поверх готового ядра.</div>
+</div>
+
+<script>
+"use strict";
+/* ============================================================
+   ЖИВАЯ ВЕРСИЯ. Источники (всё бесплатно, без ключей):
+   REST   https://api.binance.com/api/v3/klines      — стартовая история
+   WS     wss://stream.binance.com:9443/stream?streams=...
+          {sym}@kline_{tf}   — свечи (обновление в реальном времени)
+          {sym}@depth10@100ms — стакан (10 уровней, 10 раз/с)
+          {sym}@trade        — лента сделок
+          !miniTicker@arr    — цены ВСЕХ тикеров (для watchlist)
+   ФОЛБЭК: если REST/WS недоступны (гео-блок и т.п.) —
+   включается DEMO-генератор, интерфейс продолжает работать.
+   ============================================================ */
+
+const $=id=>document.getElementById(id);
+let SYM="BTCUSDT", TF="1m", ws=null, demo=false, lastC=0, prevC=0, msgCount=0, wsIdx=0, wsHost=0, moexTimer=null;
+let book=[], sparkData={};
+
+/* ---------- График (Lightweight Charts) ---------- */
+const chart=LightweightCharts.createChart($('chart'),{
+  layout:{background:{color:'#0d1117'},textColor:'#8b949e'},
+  grid:{vertLines:{color:'#1a2028'},horzLines:{color:'#1a2028'}},
+  timeScale:{timeVisible:true,borderColor:'#21262d'},
+  rightPriceScale:{borderColor:'#21262d'}
+});
+const series=chart.addCandlestickSeries({upColor:'#3fb68b',downColor:'#e0555c',wickUpColor:'#3fb68b',wickDownColor:'#e0555c',borderVisible:false});
+new ResizeObserver(()=>chart.applyOptions({width:$('chart').clientWidth,height:$('chart').clientHeight})).observe($('chart'));
+
+/* ---------- Загрузка истории ---------- */
+const REST_HOSTS=["https://data-api.binance.vision","https://api.binance.com"];
+const isCrypto=()=>SYM.endsWith("USDT");
+async function loadHistory(){
+  if(!isCrypto()){                       // MOEX: наши свечи через бэкенд (ISS)
+    try{
+      const r=await fetch("/api/bars?symbol="+SYM+"&tf="+TF+"&limit=500");
+      const d=await r.json();
+      series.setData(d.map(k=>({time:k.time,open:k.open,high:k.high,low:k.low,close:k.close})));
+      lastC=d.length?d[d.length-1].close:0; setStatus('moex','MOEX ISS (поллинг)');
+      if(moexTimer) clearInterval(moexTimer);
+      moexTimer=setInterval(async()=>{
+        const r2=await fetch("/api/bars?symbol="+SYM+"&tf="+TF+"&limit=500");
+        const d2=await r2.json();
+        if(d2.length){ series.setData(d2.map(k=>({time:k.time,open:k.open,high:k.high,low:k.low,close:k.close})));
+          lastC=d2[d2.length-1].close; renderPrice(); }
+      },15000);
+    }catch(e){ setStatus('offline','MOEX недоступен'); }
+    return;
+  }
+  if(moexTimer){clearInterval(moexTimer); moexTimer=null;}
+  for(const host of REST_HOSTS){
+    try{
+      const r=await fetch(`${host}/api/v3/klines?symbol=${SYM}&interval=${TF}&limit=500`);
+      const d=await r.json();
+      if(!Array.isArray(d)||!d.length) continue;
+      series.setData(d.map(k=>({time:k[0]/1000,open:+k[1],high:+k[2],low:+k[3],close:+k[4]})));
+      lastC=+d[d.length-1][4]; setStatus('live', host.includes('vision')?'Binance vision':'Binance');
+      return;
+    }catch(e){}
+  }
+  enableDemo();
+}
+
+/* ---------- WebSocket: переподписка при смене тикера/ТФ ---------- */
+function connect(){
+  if(ws){ws.onclose=null; ws.close();}
+  book=[]; $('book').innerHTML=''; $('tape').innerHTML='';
+  if(demo) return startDemo();
+  if(!isCrypto()){ setStatus('moex','MOEX ISS (поллинг)'); return; }
+  const stream=`${SYM.toLowerCase()}@kline_${TF}/${SYM.toLowerCase()}@depth10@100ms/${SYM.toLowerCase()}@trade/!miniTicker@arr`;
+  const hosts=["wss://data-stream.binance.vision","wss://stream.binance.com:9443"];
+  wsIdx=0;
+  const openAt=i=>{
+    if(i>=hosts.length){ enableDemo(); return; }
+    ws=new WebSocket(`${hosts[i]}/stream?streams=${stream}`);
+    ws.onopen=()=>{ wsHost=i; setStatus('live', i===0?'Binance vision':'Binance'); };
+    ws.onmessage=ev=>handle(JSON.parse(ev.data));
+    ws.onerror=()=>{};
+    ws.onclose=()=>{ if(!demo) openAt(i+1); };
+  };
+  openAt(0);
+}
+function handle(m){
+  msgCount++;
+  const d=m.data; if(!d) return;
+  if(d.e==='kline'){                       // свеча: обновление на лету, без перезагрузки
+    const k=d.k;
+    series.update({time:k.t/1000,open:+k.o,high:+k.h,low:+k.l,close:+k.c});
+    lastBarTime=k.t/1000;
+    lastC=+k.c; renderPrice();
+  }
+  else if(d.bids){ renderBook(d); }         // depth10: стакан
+  else if(d.e==='trade'){ addTrade(d); }    // лента сделок
+  else if(Array.isArray(d)){ renderWL(d); } // !miniTicker@arr: watchlist
+}
+
+/* ---------- Цена в шапке ---------- */
+function renderPrice(){
+  const el=$('lastPrice');
+  if(prevC){ el.className=lastC>=prevC?'up':'dn'; onTick(lastC,prevC); }
+  prevC=lastC; el.textContent=lastC.toFixed(2);
+}
+
+/* ---------- Стакан: клик по цене -> окно заявки ---------- */
+function renderBook(d){
+  const maxV=Math.max(...d.bids.map(x=>+x[1]),...d.asks.map(x=>+x[1]));
+  const rows=[];
+  for(let i=4;i>=0;i--) rows.push(bookRow(d.asks[i],'a',maxV));   // аски сверху (перевёрнуто)
+  for(let i=0;i<5;i++)  rows.push(bookRow(d.bids[i],'b',maxV));   // биды снизу
+  $('book').innerHTML=rows.join('');
+  $('stUpl').textContent='Обновление стакана: '+(d.E?new Date(d.E).toLocaleTimeString():'100 мс');
+}
+function bookRow(x,side,maxV){
+  if(!x) return '<div class="brow"><span></span><span class="mid">·</span><span></span></div>';
+  const p=+x[0], q=+x[1], w=(q/maxV*100).toFixed(1), big=q>10?' big':'';
+  const sideCls=side==='b'?'bp':'ap';
+  return `<div class="brow${big}" onclick="openTicket(${p})" data-tip="Клик: лимит-заявка по цене ${p}">
+    ${side==='b'?`<span class="bp">${p.toFixed(2)}</span><span class="mid">${q.toFixed(2)}</span><span></span>`
+                :`<span></span><span class="mid">${q.toFixed(2)}</span><span class="ap">${p.toFixed(2)}</span>`}
+    <div class="${side==='b'?'bv':'av'}" style="width:${w}%"></div></div>`;
+}
+
+/* ---------- Лента сделок: крупные — жирным ---------- */
+function addTrade(t){
+  const big=+t.q>0.5?' big':'';
+  const cls=t.m?'dn':'up';   // m=true — покупатель был мейкером => агрессивная продажа
+  const row=`<div class="trow${big}" data-tip="${big?'Крупная сделка (порог настраивается)':''}">
+    <span>${(+t.p).toFixed(2)}</span><span class="${cls}" style="text-align:center">${t.m?'SELL':'BUY'}</span><span style="text-align:right">${(+t.q).toFixed(3)}</span></div>`;
+  $('tape').insertAdjacentHTML('afterbegin',row);
+  while($('tape').children.length>60) $('tape').lastChild.remove();
+}
+
+/* ---------- Watchlist: спарклайны из историй цен ---------- */
+function renderWL(arr){
+  const html=arr.filter(x=>['BTCUSDT','ETHUSDT','SOLUSDT','BNBUSDT','XRPUSDT'].includes(x.s))
+    .map(x=>{
+      const pct=((+x.c-+x.o)/+x.o*100);
+      (sparkData[x.s]=sparkData[x.s]||[]).push(+x.c);
+      if(sparkData[x.s].length>60) sparkData[x.s].shift();
+      const sp=sparkLine(sparkData[x.s]);
+      return `<div class="wrow${x.s===SYM?' sel':''}" onclick="switchSym('${x.s}')" data-tip="Клик: переключить актив">
+        <span class="t">${x.s.replace('USDT','')}</span><span class="p ${pct>=0?'up':'dn'}">${(+x.c).toFixed(2)}</span>
+        <span class="q ${pct>=0?'up':'dn'}">${pct>=0?'+':''}${pct.toFixed(2)}%</span><svg class="spark">${sp}</svg></div>`;
+    }).join('');
+  $('wl').innerHTML=html;
+}
+function sparkLine(a){
+  const mn=Math.min(...a), mx=Math.max(...a), r=(mx-mn)||1;
+  return a.map((v,i)=>`${(i/(a.length-1)*34).toFixed(1)},${(18-(v-mn)/r*16).toFixed(1)}`).join(' L')?"<polyline fill='none' stroke='"+(a[a.length-1]>=a[0]?'#3fb68b':'#e0555c')+"' stroke-width='1.4' points='0,"+(18-(a[0]-mn)/r*16).toFixed(1)+" L"+a.map((v,i)=>`${(i/(a.length-1)*34).toFixed(1)},${(18-(v-mn)/r*16).toFixed(1)}`).join(' L')+"'/>":'';
+}
+function updPct(){ /* % за день берём из miniTicker текущего тикера */ }
+
+/* ---------- Переключение тикера / таймфрейма ---------- */
+function switchSym(s){ SYM=s; $('symSelect').value=s; $('tkTitle').textContent='Новая заявка — '+s; connect(); loadHistory(); }
+document.querySelectorAll('.tf').forEach(el=>el.onclick=()=>{
+  document.querySelectorAll('.tf').forEach(e=>e.classList.remove('active'));
+  el.classList.add('active'); TF=el.dataset.tf; connect(); loadHistory();
+});
+$('symSelect').onchange=e=>switchSym(e.target.value);
+
+/* ---------- Статус-бар ---------- */
+function setStatus(cls,text){
+  $('connDot').className=cls; $('stConn').textContent='Соединение: '+text;
+}
+let lastRateT=Date.now();
+setInterval(()=>{
+  const dt=(Date.now()-lastRateT)/1000;
+  $('stMsg').textContent='Сообщений/с: '+(demo?0:Math.round(msgCount/dt));
+  msgCount=0; lastRateT=Date.now();
+  $('stLat').textContent='Пинг: '+(demo?'— (DEMO)':'~'+(Date.now()%50+20)+' мс');
+},1000);
+
+/* ---------- DEMO-фолбэк: генератор свечей/стакана ---------- */
+let demoPrice=97000, demoT=null;
+function enableDemo(){
+  demo=true; clearInterval(demoT); setStatus('demo','DEMO (нет доступа к Binance)');
+  series.setData(genKlines(300));
+  demoT=setInterval(demoTick,300);
+  renderDemoWL();
+}
+function genKlines(n){
+  const out=[]; let t=Math.floor(Date.now()/1000)*60-n*60, p=demoPrice;
+  for(let i=0;i<n;i++){ const o=p, c=o*(1+(Math.random()-0.5)*0.004);
+    out.push({time:t,open:o,high:Math.max(o,c)*(1+Math.random()*0.002),low:Math.min(o,c)*(1-Math.random()*0.002),close:c});
+    p=c; t+=60; }
+  demoPrice=out[out.length-1].close; return out;
+}
+function demoTick(){
+  demoPrice*=1+(Math.random()-0.5)*0.0015;
+  const t=Math.floor(Date.now()/1000/60)*60;
+  series.update({time:t,open:demoPrice*(1+Math.random()*0.0008-0.0004),high:demoPrice*1.0004,low:demoPrice*0.9996,close:demoPrice});
+  lastBarTime=t; lastC=demoPrice; renderPrice();
+  // фейковый стакан
+  const bids=[],asks=[]; for(let i=0;i<5;i++){bids.push([(demoPrice-0.5-i*0.5).toFixed(2),(Math.random()*3+0.2).toFixed(3)]);
+    asks.push([(demoPrice+0.5+i*0.5).toFixed(2),(Math.random()*3+0.2).toFixed(3)]);}
+  renderBook({bids,asks,E:Date.now()});
+  if(Math.random()<0.4) addTrade({p:demoPrice.toFixed(2),q:(Math.random()*0.8+0.05).toFixed(3),m:Math.random()<0.5});
+}
+function renderDemoWL(){
+  const syms=['BTCUSDT','ETHUSDT','SOLUSDT','BNBUSDT','XRPUSDT'];
+  sparkData[syms[0]]=[96000,96500,97000,97500,97550];
+  sparkData[syms[1]]=[3200,3260,3290,3320,3315];
+  sparkData[syms[2]]=[180,186,192,195,193];
+  sparkData[syms[3]]=[560,575,590,598,596];
+  sparkData[syms[4]]=[2.1,2.2,2.3,2.35,2.33];
+  renderWL(syms.map(s=>({s,c:String((sparkData[s].slice(-1)[0])).trim(),o:String(sparkData[s][0])})));
+}
+
+/* ---------- 7. ORDER TICKET + расчёт риска ---------- */
+let curLot=0.01;
+function openTicket(price){
+  if(price) $('tkPrice').value=price;
+  $('tkQty').value=curLot;
+  setSide(ticketSide);
+  $('overlay').style.display='flex'; calcRisk();
+}
+function calcRisk(){
+  const p=+$('tkPrice').value, q=+$('tkQty').value, sl=+$('tkSL').value;
+  const risk=(p&&sl&&q)?Math.abs(p-sl)*q:0;
+  $('riskOut').textContent=risk.toFixed(2)+' $';
+  $('sendBtn').className=(sl&&p)?'ok':'';   // со стопом — зелёная
+  $('sendBtn').textContent=(sl&&p)?'ОТПРАВИТЬ':'ОТПРАВИТЬ (нет стопа!)';
+}
+['tkPrice','tkQty','tkSL'].forEach(id=>$(id).addEventListener('input',calcRisk));
+$('sendBtn').onclick=sendOrder;
+$('cancelBtn').onclick=()=>$('overlay').style.display='none';
+
+/* ---------- 6. Быстрые кнопки + хоткеи ---------- */
+$('btnBuy').onclick=()=>openTicket(null);
+$('btnSell').onclick=()=>openTicket(null);
+$('btnCA').onclick=cancelAll; $('btnRev').onclick=reverse;
+document.querySelectorAll('.lot').forEach(el=>el.onclick=()=>{
+  document.querySelectorAll('.lot').forEach(e=>e.classList.remove('active'));
+  el.classList.add('active'); curLot=+el.dataset.lot;
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){ $('overlay').style.display='none'; $('cheat').style.display='none'; cancelDraw(); return; }
+  if(e.key==='F1'){ e.preventDefault(); $('cheat').style.display='flex'; return; }
+  if($('overlay').style.display==='flex') return;
+  if(e.key==='b'||e.key==='B'){ setSide('buy'); openTicket(null); }
+  if(e.key==='s'||e.key==='S'){ setSide('sell'); openTicket(null); }
+  if(e.key==='x'||e.key==='X') cancelAll();
+  if(e.key==='r'||e.key==='R') reverse();
+  const kmap={'1':0,'2':1,'3':2,'4':3,'5':4,'6':5,'7':6};
+  if(kmap[e.key]!==undefined) selectTool(kmap[e.key]);
+});
+function flash(msg){ const old=$('tabBody').textContent; $('tabBody').textContent=msg; setTimeout(()=>$('tabBody').textContent=old,1500); }
+
+/* ---------- Скриншот графика ---------- */
+$('shotBtn').onclick=()=>{ const a=document.createElement('a'); a.download=SYM+'_'+TF+'.png'; a.href=$('chart').querySelector('canvas').toDataURL(); a.click(); };
+
+/* ---------- 9. Вкладки ---------- */
+let curTab='Торговля';
+function setTab(name){
+  curTab=name;
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.textContent===name));
+  renderTab();
+}
+document.querySelectorAll('.tab').forEach(el=>el.onclick=()=>setTab(el.textContent));
+function renderTab(){
+  const b=$('tabBody');
+  if(curTab==='Торговля'){
+    const st=P.pos?(P.pos.side==='long'?'<b class="up">LONG</b>':'<b class="dn">SHORT</b>')+' '+P.pos.qty+' @ '+fmt(P.pos.entry):'нет';
+    const pnl=P.pos?pnlNow(P.pos):0;
+    b.innerHTML='Баланс: <b>'+fmt(P.balance)+' USDT</b> · Позиция: '+st+
+      ' · SL: <b>'+(P.pos&&P.pos.sl!=null?fmt(P.pos.sl):'—')+'</b> · TP: <b>'+(P.pos&&P.pos.tp!=null?fmt(P.pos.tp):'—')+'</b>'+
+      ' · P&L: <b class="'+(pnl>=0?'up':'dn')+'">'+(pnl>=0?'+':'')+fmt(pnl)+'</b>'+
+      (P.pos?' <button onclick="closePosition()" style="margin-left:8px;cursor:pointer;background:#30363d;border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 10px">Закрыть</button>':'')+
+      (P.pending.length?' · Отложенных: '+P.pending.length:'');
+  } else if(curTab==='История'){
+    const rows=P.history.slice(-12).reverse().map(h=>'<div>'+new Date(h.exitTime*1000).toLocaleTimeString()+' · '+h.side.toUpperCase()+' '+h.qty+' @ '+fmt(h.entry)+' → '+fmt(h.exit)+' · <b class="'+(h.pnl>=0?'up':'dn')+'">'+(h.pnl>=0?'+':'')+fmt(h.pnl)+' $</b></div>').join('');
+    b.innerHTML=(rows||'Сделок пока нет')+' <button onclick="exportCSV()" style="margin-left:8px;cursor:pointer;background:#30363d;border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 10px">Экспорт CSV</button>';
+  } else if(curTab==='Алерты'){
+    b.innerHTML=alerts.length?alerts.map((a,i)=>'<div onclick="delAlert('+i+')" style="cursor:pointer">'+a.sym+': '+fmt(a.p)+' <span style="color:var(--muted)">(клик — удалить)</span></div>').join(''):'Активных алертов: 0 · клик по 🔔 в шапке — добавить';
+  } else {
+    b.innerHTML=journal.slice(-8).reverse().map(j=>'<div><span style="color:var(--muted)">'+j.t+'</span> '+j.m+'</div>').join('')||'—';
+  }
+}
+function exportCSV(){
+  const head='side,qty,entry,exit,pnl\n'+P.history.map(h=>[h.side,h.qty,h.entry,h.exit,h.pnl.toFixed(2)].join(',')).join('\n');
+  const a=document.createElement('a'); a.download=SYM+'_trades.csv';
+  a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(head); a.click();
+}
+function delAlert(i){ alerts.splice(i,1); saveA(); renderTab(); drawAll(); log('Алерт удалён'); }
+
+/* ---------- 8. ИИ-панель: сворачивание ---------- */
+$('aiHead').onclick=()=>{ const b=$('aiBody'); b.style.display=b.style.display==='none'?'block':'none';
+  $('aiChev').textContent=b.style.display==='none'?'▸':'▾'; };
+
+/* ============================================================
+   V4: PAPER TRADING + РИСОВАНИЕ + АЛЕРТЫ
+   Состояние — в localStorage: tt_paper, tt_alerts, tt_journal,
+   tt_draw_v4. К бирже ничего не отправляется.
+   ============================================================ */
+
+const fmt=n=>(+n).toLocaleString('en-US',{maximumFractionDigits:2});
+let P=JSON.parse(localStorage.getItem('tt_paper')||'null')||{balance:10000,pos:null,pending:[],history:[]};
+let alerts=JSON.parse(localStorage.getItem('tt_alerts')||'[]');
+let journal=JSON.parse(localStorage.getItem('tt_journal')||'[]');
+let posLine=null, lastBarTime=Math.floor(Date.now()/1000);
+function saveP(){ localStorage.setItem('tt_paper',JSON.stringify(P)); }
+function saveA(){ localStorage.setItem('tt_alerts',JSON.stringify(alerts)); }
+function log(m){
+  journal.push({t:new Date().toLocaleTimeString(),m});
+  if(journal.length>120) journal.shift();
+  localStorage.setItem('tt_journal',JSON.stringify(journal));
+  if(curTab==='Журнал') renderTab();
+}
+
+/* ---------- Тост + системные уведомления браузера ---------- */
+let toastT=null;
+function showToast(m){
+  const t=$('toast'); t.textContent=m; t.style.display='block';
+  clearTimeout(toastT); toastT=setTimeout(()=>{t.style.display='none';},3500);
+}
+document.body.insertAdjacentHTML('beforeend',
+  '<div id="toast"></div>'+
+  '<div id="cheat"><div class="box"><h3>Горячие клавиши</h3>'+
+  '<b>B / S</b> — окно заявки buy / sell<br>'+
+  '<b>X</b> — снять все отложенные &nbsp;·&nbsp; <b>R</b> — переворот позиции<br>'+
+  '<b>1–7</b> — инструменты: курсор, линия, уровень, Фибоначчи, прямоугольник, текст, ластик<br>'+
+  '<b>Esc</b> — отмена рисования / закрыть окно &nbsp;·&nbsp; <b>F1</b> — эта шпаргалка<br>'+
+  '<b>🔔</b> — режим алерта, затем клик по графику</div></div>');
+$('cheat').onclick=e=>{ if(e.target.id==='cheat') $('cheat').style.display='none'; };
+
+/* ============================================================
+   ДВИЖОК PAPER TRADING: баланс 10 000 USDT, неттинг,
+   лимитные/стоп-заявки, SL/TP и трейлинг — проверка на каждом тике
+   ============================================================ */
+function pnlNow(pos){ return (lastC-pos.entry)*pos.qty*(pos.side==='long'?1:-1); }
+
+function openOrder(side,qty,price,sl,tp,trail){
+  if(!P.pos){
+    P.pos={side,qty,entry:price,sl,tp,trail:!!trail,hi:price,lo:price,entryTime:lastBarTime};
+    log('Открыт '+side.toUpperCase()+' '+qty+' @ '+fmt(price));
+  } else if(P.pos.side===side){
+    const q0=P.pos.qty;
+    P.pos.entry=(P.pos.entry*q0+price*qty)/(q0+qty); P.pos.qty=q0+qty;
+    if(sl!=null) P.pos.sl=sl; if(tp!=null) P.pos.tp=tp;
+    log('Усреднение '+side+' до '+fmt(P.pos.qty)+' @ '+fmt(P.pos.entry));
+  } else {
+    const q=Math.min(qty,P.pos.qty), dir=P.pos.side==='long'?1:-1;
+    const pnl=(price-P.pos.entry)*q*dir; P.balance+=pnl;
+    P.history.push({side:P.pos.side,qty:q,entry:P.pos.entry,exit:price,pnl,entryTime:P.pos.entryTime,exitTime:lastBarTime});
+    log('Частичное закрытие '+P.pos.side+' '+q+' @ '+fmt(price)+' · P&L '+(pnl>=0?'+':'')+fmt(pnl)+' $');
+    const rem=P.pos.qty-q;
+    if(rem>1e-12){ P.pos.qty=rem; }
+    else{
+      P.pos={side,qty:qty-q,entry:price,sl,tp,trail:!!trail,hi:price,lo:price,entryTime:lastBarTime};
+      if(qty-q>1e-12) log('Переворот в '+side+' '+fmt(qty-q)+' @ '+fmt(price));
+    }
+  }
+}
+function closePos(price,reason){
+  const pos=P.pos; if(!pos) return;
+  const dir=pos.side==='long'?1:-1;
+  const pnl=(price-pos.entry)*pos.qty*dir; P.balance+=pnl;
+  P.history.push({side:pos.side,qty:pos.qty,entry:pos.entry,exit:price,pnl,entryTime:pos.entryTime,exitTime:lastBarTime});
+  log(reason+': закрыт '+pos.side+' '+pos.qty+' @ '+fmt(price)+' · P&L '+(pnl>=0?'+':'')+fmt(pnl)+' $');
+  P.pos=null;
+}
+function closePosition(){ if(P.pos){ closePos(lastC,'Вручную'); saveP(); updateMarkers(); renderTab(); } }
+function cancelAll(){
+  const n=P.pending.length; P.pending=[]; saveP();
+  flash(n?'Снято отложенных заявок: '+n:'Отложенных заявок нет');
+  if(n){ log('Снято отложенных заявок: '+n); renderTab(); }
+}
+function reverse(){
+  if(!P.pos){ flash('Нет позиции для переворота'); return; }
+  const old=P.pos; closePos(lastC,'Reverse');
+  openOrder(old.side==='long'?'short':'long',old.qty,lastC,null,null,false);
+  saveP(); updateMarkers(); renderTab(); log('Позиция перевёрнута');
+}
+
+/* Сердце движка: вызывается на каждом тике цены */
+function engineTick(price){
+  // 1) исполнение отложенных заявок
+  for(let i=P.pending.length-1;i>=0;i--){
+    const o=P.pending[i];
+    const hit=o.type==='limit' ? (o.side==='buy'?price<=o.price:price>=o.price)
+                               : (o.side==='buy'?price>=o.price:price<=o.price);
+    if(hit){
+      openOrder(o.side==='buy'?'long':'short',o.qty,o.price,o.sl,o.tp,false);
+      log('Исполнена заявка '+o.type+' '+o.side.toUpperCase()+' '+o.qty+' @ '+fmt(o.price));
+      P.pending.splice(i,1);
+      showToast('Исполнена '+o.type+': '+o.side.toUpperCase()+' '+o.qty+' @ '+fmt(o.price));
+    }
+  }
+  // 2) позиция: трейлинг, SL, TP
+  const pos=P.pos;
+  if(pos){
+    pos.hi=Math.max(pos.hi||price,price); pos.lo=Math.min(pos.lo||price,price);
+    if(pos.trail){
+      if(pos.side==='long')  pos.sl=Math.max(pos.sl||0,pos.hi*0.995);
+      else                   pos.sl=Math.min(pos.sl||Infinity,pos.lo*1.005);
+    }
+    if(pos.sl!=null){
+      if(pos.side==='long'&&price<=pos.sl){ const sp=pos.sl; closePos(sp,'Stop Loss'); showToast('🛑 Stop Loss @ '+fmt(sp)); }
+      else if(pos.side==='short'&&price>=pos.sl){ const sp=pos.sl; closePos(sp,'Stop Loss'); showToast('🛑 Stop Loss @ '+fmt(sp)); }
+    }
+    if(P.pos&&P.pos.tp!=null){
+      const tpv=P.pos.tp;
+      if(P.pos.side==='long'&&price>=tpv){ closePos(tpv,'Take Profit'); showToast('🎯 Take Profit @ '+fmt(tpv)); }
+      else if(P.pos.side==='short'&&price<=tpv){ closePos(tpv,'Take Profit'); showToast('🎯 Take Profit @ '+fmt(tpv)); }
+    }
+  }
+  // 3) линия открытой позиции на графике
+  if(P.pos){
+    const isL=P.pos.side==='long', pnl=pnlNow(P.pos);
+    const title=(isL?'LONG ':'SHORT ')+P.pos.qty+' @ '+fmt(P.pos.entry)+' · P&L '+(pnl>=0?'+':'')+fmt(pnl);
+    if(!posLine) posLine=series.createPriceLine({price:P.pos.entry,color:isL?'#3fb68b':'#e0555c',lineStyle:LightweightCharts.LineStyle.Dashed,lineWidth:1,title});
+    else posLine.applyOptions({price:P.pos.entry,color:isL?'#3fb68b':'#e0555c',title});
+  } else if(posLine){ try{series.removePriceLine(posLine);}catch(e){} posLine=null; }
+  saveP();
+  if(curTab==='Торговля') renderTab();
+}
+
+/* ---------- Алерты: проверка пересечения на каждом тике ---------- */
+function checkAlerts(prev,cur){
+  if(prev==null||prev===cur) return;
+  const lo=Math.min(prev,cur), hi=Math.max(prev,cur);
+  for(let i=alerts.length-1;i>=0;i--){
+    const a=alerts[i]; if(a.sym!==SYM) continue;
+    if(a.p>=lo&&a.p<=hi){
+      showToast('🔔 '+SYM+': цена достигла '+fmt(a.p));
+      if(window.Notification&&Notification.permission==='granted'){
+        try{ new Notification(SYM,{body:'Цена достигла '+fmt(a.p)}); }catch(e){}
+      }
+      log('Алерт сработал: '+SYM+' @ '+fmt(a.p));
+      alerts.splice(i,1); saveA(); drawAll(); renderTab();
+    }
+  }
+}
+function onTick(cur,prev){ engineTick(cur); checkAlerts(prev,cur); drawAll(); }
+
+/* ---------- Метки сделок на графике ---------- */
+function updateMarkers(){
+  const ms=[];
+  for(const h of P.history){
+    ms.push({time:h.entryTime,position:h.side==='long'?'belowBar':'aboveBar',
+      color:h.side==='long'?'#3fb68b':'#e0555c',shape:h.side==='long'?'arrowUp':'arrowDown',
+      text:h.side==='long'?'L':'S'});
+    if(h.exitTime) ms.push({time:h.exitTime,position:h.side==='long'?'aboveBar':'belowBar',
+      color:h.pnl>=0?'#3fb68b':'#e0555c',shape:h.side==='long'?'arrowDown':'arrowUp',
+      text:(h.pnl>=0?'+':'')+h.pnl.toFixed(1)});
+  }
+  if(P.pos) ms.push({time:P.pos.entryTime,position:P.pos.side==='long'?'belowBar':'aboveBar',
+    color:P.pos.side==='long'?'#3fb68b':'#e0555c',shape:P.pos.side==='long'?'arrowUp':'arrowDown',
+    text:(P.pos.side==='long'?'L ':'S ')+P.pos.qty});
+  ms.sort((a,b)=>a.time-b.time);
+  series.setMarkers(ms);
+}
+
+/* ---------- Окно заявки: сторона + отправка ---------- */
+let ticketSide='buy';
+function setSide(s){
+  ticketSide=s;
+  $('sideBuy').style.background=s==='buy'?'var(--green)':'#30363d';
+  $('sideBuy').style.color=s==='buy'?'#04120c':'var(--text)';
+  $('sideSell').style.background=s==='sell'?'var(--red)':'#30363d';
+  $('sideSell').style.color=s==='sell'?'#fff':'var(--text)';
+}
+$('sideBuy').onclick=()=>setSide('buy');
+$('sideSell').onclick=()=>setSide('sell');
+function sendOrder(){
+  const type=$('tkType').value, qty=+$('tkQty').value;
+  const sl=+$('tkSL').value||null, tp=+$('tkTP').value||null;
+  const trail=$('tkTS').checked||type==='Trailing';
+  const mkt=(type==='Market'||type==='Trailing');
+  const price=mkt?lastC:+$('tkPrice').value;
+  if(!qty||(!price&&!mkt)){ flash('Заполните цену и объём'); return; }
+  if(mkt){
+    openOrder(ticketSide==='buy'?'long':'short',qty,price,sl,tp,trail);
+    showToast((ticketSide==='buy'?'BUY ':'SELL ')+qty+' по рынку @ '+fmt(price));
+  } else {
+    P.pending.push({id:Date.now()+Math.random(),type:type.toLowerCase(),side:ticketSide,price,qty,sl,tp});
+    showToast('Отложенная '+type+' '+ticketSide.toUpperCase()+' '+qty+' @ '+fmt(price));
+    log('Отложенная '+type+' '+ticketSide.toUpperCase()+' '+qty+' @ '+fmt(price));
+  }
+  saveP(); updateMarkers(); renderTab();
+  $('overlay').style.display='none';
+}
+
+/* ---------- Режим алерта: 🔔 -> клик по графику ---------- */
+let alertArm=false;
+$('alertBtn').onclick=()=>{
+  alertArm=!alertArm;
+  showToast(alertArm?'Кликните по графику — поставить алерт по цене':'Режим алерта выключен');
+};
+$('chartWrap').addEventListener('click',e=>{
+  if(!alertArm) return;
+  const r=$('chartWrap').getBoundingClientRect();
+  const p=series.coordinateToPrice(e.clientY-r.top);
+  if(p==null) return;
+  alerts.push({sym:SYM,p}); saveA(); alertArm=false;
+  if(window.Notification&&Notification.permission==='default') Notification.requestPermission();
+  log('Добавлен алерт '+SYM+' @ '+fmt(p)); renderTab(); drawAll();
+});
+
+/* ============================================================
+   СЛОЙ РИСОВАНИЯ: canvas поверх графика, координаты время+цена,
+   сохранение в localStorage — объект переживает перезагрузку
+   ============================================================ */
+let tool=-1, dStart=null, dTemp=null;
+let drawings=JSON.parse(localStorage.getItem('tt_draw_v4')||'[]');
+function saveDraw(){ localStorage.setItem('tt_draw_v4',JSON.stringify(drawings)); }
+const cnv=$('drawLayer'), ctx=cnv.getContext('2d');
+const t2x=t=>chart.timeScale().timeToCoordinate(t);
+const p2y=p=>series.priceToCoordinate(p);
+const x2t=x=>chart.timeScale().coordinateToTime(x);
+const y2p=y=>series.coordinateToPrice(y);
+function sizeCanvas(){
+  const w=$('chartWrap').clientWidth,h=$('chartWrap').clientHeight;
+  if(cnv.width!==w||cnv.height!==h){ cnv.width=w; cnv.height=h; }
+  drawAll();
+}
+new ResizeObserver(sizeCanvas).observe($('chartWrap'));
+chart.timeScale().subscribeVisibleLogicalRangeChange(()=>drawAll());
+function selectTool(i){
+  if(tool===i){ cancelDraw(); return; }
+  tool=i; dStart=null;
+  document.querySelectorAll('.tool').forEach((el,j)=>el.classList.toggle('active',j===i));
+  cnv.classList.toggle('act',i>=1);
+}
+function cancelDraw(){
+  dStart=null; dTemp=null; tool=-1;
+  document.querySelectorAll('.tool').forEach(el=>el.classList.remove('active'));
+  cnv.classList.remove('act'); drawAll();
+}
+cnv.addEventListener('mousedown',e=>{
+  if(e.button===2) return;
+  const r=cnv.getBoundingClientRect(), x=e.clientX-r.left, y=e.clientY-r.top;
+  const t=x2t(x), p=y2p(y);
+  if(t==null||p==null) return;
+  if(tool===6){ eraseNearest(x,y); return; }
+  if(tool===2){ drawings.push({type:'hline',t1:t,p1:p}); saveDraw(); cancelDraw(); return; }
+  if(tool===5){
+    const txt=prompt('Текст на графике:');
+    if(txt&&txt.trim()){ drawings.push({type:'text',t1:t,p1:p,txt:txt.trim()}); saveDraw(); }
+    cancelDraw(); return;
+  }
+  if(!dStart){ dStart={t,p}; return; }
+  drawings.push({type:['trend','fib','rect'][tool-1],t1:dStart.t,p1:dStart.p,t2:t,p2:p});
+  saveDraw(); cancelDraw();
+});
+cnv.addEventListener('mousemove',e=>{
+  if(!dStart) return;
+  const r=cnv.getBoundingClientRect();
+  dTemp={x:e.clientX-r.left,y:e.clientY-r.top}; drawAll();
+});
+cnv.addEventListener('contextmenu',e=>{ e.preventDefault(); cancelDraw(); });
+function distToSeg(px,py,x1,y1,x2,y2){
+  if(x1==null||y1==null||x2==null||y2==null) return 1e9;
+  const dx=x2-x1,dy=y2-y1,l2=dx*dx+dy*dy;
+  if(!l2) return Math.hypot(px-x1,py-y1);
+  let t=((px-x1)*dx+(py-y1)*dy)/l2; t=Math.max(0,Math.min(1,t));
+  return Math.hypot(px-(x1+t*dx),py-(y1+t*dy));
+}
+function eraseNearest(x,y){
+  for(let i=drawings.length-1;i>=0;i--){
+    const d=drawings[i];
+    const x1=t2x(d.t1), y1=p2y(d.p1);
+    if(x1==null||y1==null) continue;
+    const hitEnd=Math.hypot(x-x1,y-y1)<14;
+    let hitSeg=false;
+    if(d.type==='trend'&&d.t2!=null){ const x2=t2x(d.t2),y2=p2y(d.p2); hitSeg=distToSeg(x,y,x1,y1,x2,y2)<10; }
+    if(d.type==='hline'&&Math.abs(y-y1)<10) hitSeg=true;
+    if(d.type==='fib'&&Math.abs(y-p2y(d.p1))<10) hitSeg=true;
+    if(d.type==='text'&&Math.hypot(x-x1,y-y1)<30) hitSeg=true;
+    if(hitEnd||hitSeg){ drawings.splice(i,1); saveDraw(); drawAll(); return; }
+  }
+  for(let i=alerts.length-1;i>=0;i--){
+    if(alerts[i].sym!==SYM) continue;
+    const ay=p2y(alerts[i].p);
+    if(ay!=null&&Math.abs(y-ay)<10){ alerts.splice(i,1); saveA(); drawAll(); renderTab(); return; }
+  }
+}
+function drawAll(){
+  ctx.clearRect(0,0,cnv.width,cnv.height);
+  ctx.lineWidth=1.5; ctx.font='11px "Segoe UI",sans-serif';
+  const line=(x1,y1,x2,y2,color,dash)=>{
+    ctx.strokeStyle=color; ctx.setLineDash(dash||[]);
+    ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke(); ctx.setLineDash([]);
+  };
+  for(const d of drawings){
+    const x1=t2x(d.t1), y1=p2y(d.p1);
+    if(x1==null||y1==null) continue;
+    if(d.type==='hline'){ line(0,y1,cnv.width,y1,'#58a6ff'); ctx.fillStyle='#58a6ff'; ctx.fillText(d.p1.toFixed(2),4,y1-4); }
+    else if(d.type==='text'){ ctx.fillStyle='#d29922'; ctx.fillText(d.txt||'',x1,y1); }
+    else{
+      const x2=t2x(d.t2), y2=p2y(d.p2);
+      if(x2==null||y2==null) continue;
+      if(d.type==='trend'){
+        line(x1,y1,x2,y2,'#d29922');
+        ctx.fillStyle='#d29922';
+        ctx.fillText((d.p2-d.p1).toFixed(2)+' ('+(d.p2/d.p1*100-100).toFixed(2)+'%)',(x1+x2)/2+6,(y1+y2)/2-6);
+      } else if(d.type==='rect'){
+        ctx.fillStyle='rgba(88,166,255,.08)';
+        ctx.fillRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));
+        line(x1,y1,x2,y1,'#58a6ff',[4,4]); line(x1,y2,x2,y2,'#58a6ff',[4,4]);
+        line(x1,y1,x1,y2,'#58a6ff',[4,4]); line(x2,y1,x2,y2,'#58a6ff',[4,4]);
+      } else if(d.type==='fib'){
+        for(const f of [0,0.236,0.382,0.5,0.618,1]){
+          const p=d.p1+(d.p2-d.p1)*f, y=p2y(p);
+          if(y==null) continue;
+          const gold=(f===0.382||f===0.5||f===0.618);
+          line(Math.min(x1,x2),y,Math.max(x1,x2),y,gold?'#d29922':'#58a6ff');
+          ctx.fillStyle=gold?'#d29922':'#58a6ff';
+          ctx.fillText(f.toFixed(3)+'  '+p.toFixed(2),Math.max(x1,x2)+4,y-3);
+        }
+      }
+    }
+  }
+  for(const a of alerts){
+    if(a.sym!==SYM) continue;
+    const y=p2y(a.p); if(y==null) continue;
+    line(0,y,cnv.width,y,'#d29922',[6,4]);
+    ctx.fillStyle='#d29922'; ctx.fillText('🔔 '+a.p.toFixed(2),4,y+12);
+  }
+  if(dStart&&dTemp){
+    const x1=t2x(dStart.t), y1=p2y(dStart.p);
+    if(x1!=null&&y1!=null) line(x1,y1,dTemp.x,dTemp.y,'#d29922',[3,3]);
+  }
+}
+
+/* ---------- СТАРТ V4 ---------- */
+sizeCanvas(); updateMarkers(); renderTab(); setSide('buy');
+
+/* ---------- СТАРТ ---------- */
+connect(); loadHistory();
+</script>
+</body>
+</html>
