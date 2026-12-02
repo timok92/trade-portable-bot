@@ -174,6 +174,13 @@ body:has(#tpSideChk:checked){padding-left:0}
     <div id="chartWrap"><div id="chart"></div><canvas id="drawLayer"></canvas></div>
     <div id="profile" data-tip="Профиль объёма по ценам: где торговали больше" style="display:flex;flex-direction:column;gap:1px;margin-top:4px;max-height:78px;overflow:hidden;font-size:10px"></div>
   <div id="footprint" data-tip="Футпринт: объёмы покупок/продаж по ценам внутри минуты (из потока сделок)" style="margin-top:6px;font-size:11px;color:var(--muted);max-height:120px;overflow:auto"></div>
+  <div id="fcstPanel" style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px">
+    <b style="font-size:12px;color:var(--txt)">Прогноз по активу</b>
+    <span id="fcstBig" style="font-size:18px;font-weight:700;margin-left:8px">—</span>
+    <span id="fcstDir" style="font-size:11px;color:var(--muted);margin-left:8px"></span>
+    <div id="fcstParts" style="font-size:11px;color:var(--muted);margin-top:2px"></div>
+    <div style="font-size:10.5px;color:var(--muted);margin-top:2px">эвристика по 5 признакам — не гарантия и не совет</div>
+  </div>
   <div id="assetNews" data-tip="Новости по выбранному активу + разбор локального ИИ"
    style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px;font-size:12px;color:var(--muted)">
    <b style="color:var(--txt)">Новости по активу</b>
@@ -380,6 +387,17 @@ async function loadForecast(){
     if(!f.ok){ el.textContent='прогноз: нет данных ('+(f.reason||'')+')'; return; }
     const pct=Math.round(f.p_up*100);
     el.textContent='прогноз: '+f.direction+' '+pct+'% · '+f.confidence;
+    var big=document.getElementById('fcstBig'), dirEl=document.getElementById('fcstDir'),
+        parts=document.getElementById('fcstParts');
+    if(big){ big.textContent=pct+'% вверх';
+      big.style.color=f.p_up>=0.5?'var(--green)':'var(--red)';
+      dirEl.textContent='направление: '+f.direction+' · уверенность: '+f.confidence;
+      parts.textContent=Object.keys(f.parts).map(function(k){return k+': '+f.parts[k];}).join(' · '); }
+    var big=document.getElementById('fcstBig'), dirEl=document.getElementById('fcstDir'),
+        confEl=document.getElementById('fcstConf'), parts=document.getElementById('fcstParts');
+    if(big){ big.textContent=pct+'% вверх'; big.style.color=f.p_up>=0.5?'var(--green)':'var(--red)';
+      dirEl.textContent='направление: '+f.direction; confEl.textContent='уверенность: '+f.confidence;
+      parts.textContent=Object.keys(f.parts).map(function(k){return k+': '+f.parts[k];}).join(' · '); }
     el.dataset.tip=Object.entries(f.parts).map(([k,v])=>k+': '+v).join(' · ')+' — '+f.note;
     el.style.color = f.p_up>=0.5 ? 'var(--green)' : 'var(--red)';
   }catch(e){ $('fcst').textContent='прогноз: недоступен'; }

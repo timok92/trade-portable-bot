@@ -9,6 +9,8 @@ import html
 import re
 from pathlib import Path
 
+from app.ui.assets import LEFT_CSS, sidebar_html
+
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLE = ROOT / "app" / "ui" / "static" / "overview.html"
 
@@ -137,23 +139,8 @@ def render(ctx: dict) -> str:
              + line("Kill-switch", not status.get("stop"), "не сработал", "сработал")
              + line("Данные", bool(status.get("data_rows")), "склад читается", "склад пуст"))
 
-    links = [("Обзор", "/"), ("Терминал", "/chart"), ("Стакан/лента", "/dom"),
-             ("Дрейф", "/drift"), ("Риск", "/risk"), ("AI", "/ai"),
-             ("Позиции", "/positions"), ("Журнал", "/journal"), ("Бэктест", "/backtest"),
-             ("Защиты", "/protections"), ("Профили", "/strategies"), ("A/B", "/duel"),
-             ("События", "/events"), ("Ставки и линия", "/bet"), ("Обучение", "/learn"),
-             ("Калибровка", "/calib"), ("Настройки", "/settings"), ("Состояние", "/control")]
-    side = "".join(f'<a class="item{" active" if href == "/" else ""}" href="{href}">{name}</a>'
-                   for name, href in links)
-
-    side_js = ("<script>(function(){var s=document.getElementById('side'),"
-               "b=document.getElementById('sideToggle');"
-               "if(localStorage.getItem('side')==='off'){s.style.display='none';}"
-               "b.onclick=function(){var h=s.style.display==='none';"
-               "s.style.display=h?'block':'none';"
-               "localStorage.setItem('side',h?'on':'off');};})();</script>")
     cur_range = ("{} … {}".format(min(curve), curve[-1])) if curve else "нет точек"
-    css = sample_css()
+    css = sample_css() + LEFT_CSS
     return f"""<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="app" content="trade-portable">
@@ -170,7 +157,7 @@ def render(ctx: dict) -> str:
 <input type="checkbox" id="sideChk" hidden>
 <label for="sideChk" title="Свернуть/развернуть меню" style="position:fixed;top:6px;left:8px;z-index:70;background:#1c2129;border:1px solid #2b313a;color:#d7dce4;border-radius:8px;padding:2px 9px;cursor:pointer;font-size:12px">☰</label>
 <style>#sideChk:checked ~ .sidebar{{display:none}}</style>
-<nav class="sidebar" id="side"><div class="group">Обзор</div>{side}
+<nav class="sidebar" id="side"><div class="group">Обзор</div>{sidebar_html('/')}
   <div class="group">Сессия</div>
   <form method="post" action="/logout" style="margin:0">
     <button class="item" style="width:100%;text-align:left;background:none;border:none;
