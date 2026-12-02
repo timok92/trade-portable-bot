@@ -28,7 +28,8 @@ from app.ui import authviews, chartview, dash, events as events_view, overview, 
 from app.core import ui_state
 from app.core.guard import Guard
 from app.core.identity import Identity
-from app.data import depth, okx, store, tape
+from app.data import depth, moex_catalog, okx, store, tape
+from app.features import forecast
 from app.ui import domviews
 from app.learn import session as learn
 from app.learn import store as learn_store
@@ -504,11 +505,34 @@ def journal_csv() -> str:
     return buf.getvalue()
 
 
+def _symbol_options() -> str:
+    """Полный каталог MOEX + крипта для выпадающего списка и поиска в терминале."""
+    try:
+        data = moex_catalog.build()
+    except Exception:            # noqa: BLE001
+        data = {}
+    labels = {"stocks": "Акции MOEX", "currency": "Валюта", "index": "Индексы",
+              "futures": "Фьючерсы"}
+    parts = ['<optgroup label="Крипта (живой WS)">'
+             '<option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option>'
+             '<option>BNBUSDT</option><option>XRPUSDT</option></optgroup>']
+    for key, label in labels.items():
+        items = data.get(key) or []
+        if not items:
+            continue
+        opts = "".join(f'<option value="{html.escape(i["symbol"])}">'
+                       f'{html.escape(i["symbol"])} — {html.escape(i.get("name") or "")}</option>'
+                       for i in items)
+        parts.append(f'<optgroup label="{label}">{opts}</optgroup>')
+    return "".join(parts)
+
+
 def page_chart(ticker: str = "", tf: str = "") -> str:
     """Терминал v4 (canvas-рисование, алерты, DOM, лента) из static/terminal.html."""
     asset = ROOT / "app" / "ui" / "static" / "terminal.html"
     try:
-        return asset.read_text(encoding="utf-8")
+        text = asset.read_text(encoding="utf-8")
+        return text.replace("<!--SYMBOLS-->", _symbol_options())
     except OSError:
         return _shell("График", "/chart",
                       '<div class="empty">Нет файла app/ui/static/terminal.html</div>')
@@ -966,6 +990,21 @@ class Handler(BaseHTTPRequestHandler):
             symbol = (qs.get("symbol", [""])[0] or "").upper()
             if path == "/api/status":
                 return self._json(status())
+            if path == "/api/search":
+                q = qs.get("q", [""])[0]
+                return self._json(moex_catalog.search(q, 20))
+            if path == "/api/instruments":
+                return self._json(moex_catalog.all_items())
+            if path == "/api/forecast":
+                sym = (qs.get("symbol", [""])[0] or "").upper()
+                tf_raw = qs.get("tf", ["1D"])[0]
+                tf_norm = {"1m": "1", "5m": "5", "15m": "15", "1h": "60",
+                           "4h": "60", "1d": "1D"}.get(tf_raw, tf_raw)
+                try:
+                    rows = chartview.bars(sym, tf_norm, 200)
+                    return self._json(forecast.probability(rows))
+                except Exception as exc:      # noqa: BLE001
+                    return self._json({"ok": False, "reason": type(exc).__name__})
             if path == "/api/bars":
                 tf_raw = qs.get("tf", ["1"])[0]
                 tf_norm = {"1m": "1", "5m": "5", "15m": "15", "1h": "60",

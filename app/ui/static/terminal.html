@@ -123,14 +123,7 @@
 
 <!-- ================= 1. ШАПКА: контекст (что смотрю) ================= -->
 <div id="header">
-  <select id="symSelect" data-tip="Тикер: клик — смена актива. Переподписывает ВСЕ потоки WebSocket">
-    <optgroup label="Крипта (live WS)">
-      <option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>BNBUSDT</option><option>XRPUSDT</option>
-    </optgroup>
-    <optgroup label="MOEX (ISS, поллинг)">
-      <option>SBER</option><option>GAZP</option><option>LKOH</option><option>MTSS</option><option>MGNT</option><option>SiZ6</option>
-    </optgroup>
-  </select>
+  <select id="symSelect" data-tip="Тикер: акции, валюта, индексы, фьючерсы MOEX + крипта"><!--SYMBOLS--></select>
   <div class="price-box"><span id="lastPrice">—</span><span id="pctDay"></span></div>
   <div class="ico" id="typeBtn" data-tip="Тип графика: свечи ↔ линия">Свечи</div>
   <div class="ico" id="indBtn" data-tip="Индикаторы: SMA20/SMA50/объём">fx</div>
@@ -308,6 +301,17 @@ document.getElementById('layoutBtn').onclick=()=>setLayout(layoutIdx+1);
 document.addEventListener('keydown',e=>{
   if(e.ctrlKey && ['1','2','3'].includes(e.key)){ e.preventDefault(); setLayout(+e.key-1); }
 });
+async function loadForecast(){
+  try{
+    const r=await fetch('/api/forecast?symbol='+encodeURIComponent(SYM)+'&tf='+encodeURIComponent(TF));
+    const f=await r.json(); const el=$('fcst');
+    if(!f.ok){ el.textContent='прогноз: нет данных ('+(f.reason||'')+')'; return; }
+    const pct=Math.round(f.p_up*100);
+    el.textContent='прогноз: '+f.direction+' '+pct+'% · '+f.confidence;
+    el.dataset.tip=Object.entries(f.parts).map(([k,v])=>k+': '+v).join(' · ')+' — '+f.note;
+    el.style.color = f.p_up>=0.5 ? 'var(--green)' : 'var(--red)';
+  }catch(e){ $('fcst').textContent='прогноз: недоступен'; }
+}
 /* ---------- Загрузка истории ---------- */
 const REST_HOSTS=["https://data-api.binance.vision","https://api.binance.com"];
 const isCrypto=()=>SYM.endsWith("USDT");
