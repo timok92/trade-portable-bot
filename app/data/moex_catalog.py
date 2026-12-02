@@ -168,3 +168,46 @@ def find(symbol: str) -> dict | None:
     if "-" in symbol:
         return {"symbol": symbol, "name": symbol, "market": "crypto"}
     return None
+
+
+_QUOTES: dict = {}
+
+
+def quotes(ttl: float = 15.0) -> dict[str, dict]:
+    """Цена и % за день одним запросом на рынок (как в списке Т-Инвестиций)."""
+    import time as _time
+    if _QUOTES and _time.time() - _QUOTES.get("_ts", 0) < ttl:
+        return _QUOTES
+    out: dict[str, dict] = {"_ts": _time.time()}
+    sources = (("stock", f"{ISS}/engines/stock/markets/shares/boards/TQBR/securities.json?iss.meta=off"),
+               ("currency", f"{ISS}/engines/currency/markets/selt/securities.json?iss.meta=off"),
+               ("futures", f"{ISS}/engines/futures/markets/forts/securities.json?iss.meta=off"))
+    for market, url in sources:
+        try:
+            data = tape._get(url)
+        except Exception:
+            continue
+        sec = (data.get("securities") or {})
+        s_cols = sec.get("columns") or []
+        s_idx = {c: i for i, c in enumerate(s_cols)}
+        prev_map = {}
+        if "SECID" in s_idx and "PREVPRICE" in s_idx:
+            for row in sec.get("data") or []:
+                prev_map[row[s_idx["SECID"]]] = row[s_idx["PREVPRICE"]]
+        md = (data.get("marketdata") or {})
+        cols = md.get("columns") or []
+        idx = {c: i for i, c in enumerate(cols)}
+        if "SECID" not in idx or "LAST" not in idx:
+            continue
+        for row in md.get("data") or []:
+            sid = row[idx["SECID"]]
+            last = row[idx["LAST"]]
+            prev = prev_map.get(sid)
+            if not isinstance(last, (int, float)) or not last:
+                continue
+            change = ((last - prev) / prev * 100) if isinstance(prev, (int, float)) and prev else 0.0
+            out[sid] = {"price": round(float(last), 4), "change": round(change, 2),
+                        "market": market}
+    _QUOTES.clear()
+    _QUOTES.update(out)
+    return out

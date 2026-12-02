@@ -271,62 +271,9 @@ def _shell(title, active, body):
     </div>
   </div>
 </div>
+<script src="/static/palette.js"></script>
 {body}</main>
 <script>/* наследие старых стилей nav: убираем рамки у пунктов меню */
-// --- палитра поиска: как в TradingView / Т-Инвестициях ---
-(function(){{
-  var box=document.getElementById('palette'), q=document.getElementById('pq'),
-      res=document.getElementById('pr'), filt=document.getElementById('pf');
-  if(!box||!q) return;
-  var MARKETS=[['all','Все'],['stock','Акции'],['currency','Валюта'],['futures','Фьючерсы'],
-               ['index','Индексы'],['crypto','Крипта']];
-  var market='all', items=[], sel=0, timer=null;
-  filt.innerHTML=MARKETS.map(function(m,i){{
-    return '<button data-m="'+m[0]+'" class="pill'+(i?'':' ok')+'">'+m[1]+'</button>';}}).join('');
-  filt.querySelectorAll('button').forEach(function(b){{b.onclick=function(){{
-    market=b.dataset.m;
-    filt.querySelectorAll('button').forEach(function(x){{x.classList.remove('ok');}});
-    b.classList.add('ok'); draw();}};}});
-  function open(){{box.style.display='flex';q.value='';q.focus();load('');}}
-  function close(){{box.style.display='none';}}
-  function load(text){{
-    clearTimeout(timer);
-    timer=setTimeout(function(){{
-      var url=text?('/api/search?q='+encodeURIComponent(text)):'/api/instruments';
-      fetch(url).then(function(r){{return r.json();}})
-        .then(function(rows){{items=rows||[];sel=0;draw();}})
-        .catch(function(){{items=[];draw();}});
-    }}, text?180:0);
-  }}
-  function draw(){{
-    var rows=items.filter(function(it){{return market==='all'||it.market===market;}});
-    if(!rows.length){{res.innerHTML='<div style="padding:10px;color:oklch(62% .01 250)">'+
-      (q.value?'ничего не найдено':'начните вводить тикер или название')+'</div>';return;}}
-    res.innerHTML=rows.slice(0,20).map(function(it,i){{
-      var badge={{stock:'акция',currency:'валюта',futures:'фьючерс',index:'индекс',crypto:'крипта'}}[it.market]||it.market;
-      return '<div data-i="'+i+'" class="prow" style="padding:8px 10px;border-radius:8px;cursor:pointer;'+
-        (i===sel?'background:oklch(28% .01 250)':'')+'"><b>'+it.symbol+'</b> · '+(it.name||'')+
-        ' <span class="pill" style="font-size:10px">'+badge+'</span></div>';}}).join('');
-    res.querySelectorAll('.prow').forEach(function(el){{
-      el.onclick=function(){{go(rows[+el.dataset.i]);}};}});
-  }}
-  function go(it){{ if(!it) return; location='/chart?t='+encodeURIComponent(it.symbol)+'&tf=1'; }}
-  q.oninput=function(){{load(q.value.trim());}};
-  q.onkeydown=function(e){{
-    var rows=items.filter(function(it){{return market==='all'||it.market===market;}});
-    if(e.key==='ArrowDown'){{e.preventDefault();sel=Math.min(sel+1,rows.length-1);draw();}}
-    else if(e.key==='ArrowUp'){{e.preventDefault();sel=Math.max(sel-1,0);draw();}}
-    else if(e.key==='Enter'){{e.preventDefault();go(rows[sel]);}}
-    else if(e.key==='Escape'){{close();}}
-  }};
-  document.addEventListener('keydown',function(e){{
-    if(e.ctrlKey&&e.key.toLowerCase()==='k'){{e.preventDefault();open();}}
-    else if(e.key==='Escape'&&box.style.display==='flex'){{close();}}
-  }});
-  box.onclick=function(e){{ if(e.target===box) close(); }};
-  window.openPalette=open;
-  if(location.hash==='#search'){{open();}}
-}})();
 document.querySelectorAll('#side a').forEach(function(a){{
   a.style.border='0'; a.style.borderRadius='0';
   a.style.background=a.classList.contains('on')?'oklch(28% .01 250)':'transparent';
@@ -1160,7 +1107,16 @@ class Handler(BaseHTTPRequestHandler):
                 q = qs.get("q", [""])[0]
                 return self._json(moex_catalog.search(q, 20))
             if path == "/api/instruments":
-                return self._json(moex_catalog.all_items())
+                rows = moex_catalog.all_items()
+                try:
+                    quotes = moex_catalog.quotes()
+                except Exception:
+                    quotes = {}
+                for row in rows:
+                    quote = quotes.get(row["symbol"]) or {}
+                    row["price"] = quote.get("price")
+                    row["change"] = quote.get("change")
+                return self._json(rows)
             if path == "/api/forecast":
                 sym = chartview.normalize((qs.get("symbol", [""])[0] or "").upper())
                 tf_raw = qs.get("tf", ["1D"])[0]
