@@ -80,6 +80,10 @@ def mobile(browser, base: str) -> None:
         pg.goto(base + url, wait_until="load", timeout=60000)
         time.sleep(3)
         wide = pg.evaluate("()=>document.documentElement.scrollWidth > window.innerWidth + 2")
+        if url == "/chart":
+            # главное для терминала — график по ширине экрана, а не «+4px» в шапке
+            chart_w = pg.evaluate("()=>Math.round(document.getElementById('chart').getBoundingClientRect().width)")
+            check("мобильный /chart: график по ширине экрана", chart_w >= 360, f"{chart_w}px")
         detail = ""
         if wide:
             offenders = pg.evaluate("""()=>{const o=[];document.querySelectorAll('body *').forEach(el=>{

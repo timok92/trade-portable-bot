@@ -120,7 +120,7 @@
 .modal label{display:flex;gap:8px;align-items:center;padding:6px 0;font-size:13px}
 /* --- адаптация под узкий экран: меню прячем, правая панель уходит вниз --- */
 @media (max-width: 900px){
-  body{padding-left:0 !important}
+  html,body{padding-left:0 !important;overflow-x:hidden;max-width:100vw}
   #tpSide{display:none}
   #header{flex-wrap:wrap;gap:4px;padding:4px 6px;overflow-x:auto;max-width:100vw}
   #main{flex-direction:column}
