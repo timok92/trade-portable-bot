@@ -58,12 +58,32 @@ def check_alerts() -> dict:
         info["total"] = len(rows)
         quotes = moex_catalog.quotes()
         info["quotes"] = len([k for k in quotes if not k.startswith("_")])
-        # история кэфов копится и при выключенном ПК: /health дёргает keepalive каждые 10 мин
+        # история кэфов копится и при выключенном ПК: /health дёргает keepalive каждые 10 мин.
+        # Сначала Pinnacle (без ключа), затем The Odds API — если ключ задан.
+        from app.bet import history as odds_hist
+        info["odds_points"] = 0
+        info["odds_reason"] = ""
+        rows = []
         try:
-            from app.bet import history as odds_hist, liveodds
-            info["odds_points"] = odds_hist.record(liveodds.live_moneyline(20))
-        except Exception:                                  # noqa: BLE001
-            info["odds_points"] = 0
+            from app.bet import liveodds
+            rows = liveodds.live_moneyline(20)
+        except Exception as exc:                           # noqa: BLE001
+            info["odds_reason"] = f"pinnacle: {type(exc).__name__}"
+        if not rows:
+            try:
+                from app.bet import oddsapi
+                rows = oddsapi.best_lines((
+                    ("soccer_epl", "Англия. Премьер-лига"),
+                    ("soccer_italy_serie_a", "Италия. Серия A"),
+                ))
+                if not rows:
+                    info["odds_reason"] = (info["odds_reason"] + "; " if info["odds_reason"] else "") +                         "oddsapi: пусто (" + oddsapi.available()[1] + ")"
+            except Exception as exc:                       # noqa: BLE001
+                info["odds_reason"] = (info["odds_reason"] + "; " if info["odds_reason"] else "") +                     f"oddsapi: {type(exc).__name__}"
+        try:
+            info["odds_points"] = odds_hist.record(rows) if rows else 0
+        except Exception as exc:                           # noqa: BLE001
+            info["odds_reason"] = f"history: {type(exc).__name__}"
         fired = bot_alerts.check(quotes)
         info["fired"] = len(fired)
         token = bot_env.token()
