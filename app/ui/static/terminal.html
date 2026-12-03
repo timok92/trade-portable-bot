@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="app" content="trade-portable">
 <!-- терминал trade-portable: прототип v4, адаптирован под наши источники -->
 <meta charset="UTF-8">
@@ -117,6 +118,22 @@
   padding:16px;width:340px}
 .modal h3{margin:0 0 10px;font-size:14px}
 .modal label{display:flex;gap:8px;align-items:center;padding:6px 0;font-size:13px}
+/* --- адаптация под узкий экран: меню прячем, правая панель уходит вниз --- */
+@media (max-width: 900px){
+  body{padding-left:0 !important}
+  #tpSide{display:none}
+  #header{flex-wrap:wrap;gap:4px;padding:4px 6px}
+  #main{flex-direction:column}
+  #tools{flex-direction:row;width:auto;overflow-x:auto;border-right:0;border-bottom:1px solid var(--border)}
+  #right{width:auto;max-height:260px;border-left:0;border-top:1px solid var(--border)}
+  #center{min-height:340px}
+  #main, #center, #chartWrap{max-width:100%;overflow-x:hidden}
+  #chartWrap{min-height:260px}
+  .price-box{font-size:11px}
+  #symSelect{max-width:130px}
+  #symSearch{max-width:120px}
+  #heatNote{display:none}
+}
 </style>
 </head>
 <body>

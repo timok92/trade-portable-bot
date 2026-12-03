@@ -146,7 +146,9 @@ def render(ctx: dict) -> str:
     css = (LEFT_CSS + sample_css()
            + ".layout>nav.sidebar{position:static !important;width:212px !important;"
              "height:auto !important;top:auto !important;bottom:auto !important}"
-             "#sideChk:checked ~ nav.sidebar{display:none !important}")
+             "#sideChk:checked ~ nav.sidebar{display:none !important}"
+             "@media (max-width:640px){.layout>nav.sidebar{display:none !important}"
+             ".layout>main{padding:12px}}")
     return f"""<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="app" content="trade-portable">

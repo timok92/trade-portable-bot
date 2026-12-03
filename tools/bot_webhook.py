@@ -58,6 +58,12 @@ def check_alerts() -> dict:
         info["total"] = len(rows)
         quotes = moex_catalog.quotes()
         info["quotes"] = len([k for k in quotes if not k.startswith("_")])
+        # история кэфов копится и при выключенном ПК: /health дёргает keepalive каждые 10 мин
+        try:
+            from app.bet import history as odds_hist, liveodds
+            info["odds_points"] = odds_hist.record(liveodds.live_moneyline(20))
+        except Exception:                                  # noqa: BLE001
+            info["odds_points"] = 0
         fired = bot_alerts.check(quotes)
         info["fired"] = len(fired)
         token = bot_env.token()

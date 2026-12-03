@@ -41,3 +41,17 @@ def test_top_leagues_filter():
     assert is_top("Italy - Serie A") is True
     assert is_top("Champions League") is True
     assert is_top("Brazil - Serie B") is False
+
+
+def test_odds_history_dedupes_and_keeps_series(tmp_path):
+    from app.bet import history
+    db = tmp_path / "h.db"
+    rows = [{"home": "A", "away": "B", "odds": [2.0, 3.0, 4.0]}]
+    assert history.record(rows, path=db) == 3
+    assert history.record(rows, path=db) == 0, "повтор без изменений не должен плодить точки"
+    rows2 = [{"home": "A", "away": "B", "odds": [1.8, 3.0, 4.2]}]
+    assert history.record(rows2, path=db) == 2
+    series = history.series("A — B", "1", path=db)
+    assert [round(v, 2) for _, v in series] == [2.0, 1.8]
+    movers = history.movers(24, 1.0, 5, path=db)
+    assert movers and movers[0]["outcome"] == "1" and movers[0]["pct"] < 0

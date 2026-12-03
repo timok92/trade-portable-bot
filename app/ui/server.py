@@ -118,6 +118,16 @@ th{color:var(--muted);font-weight:500}
 background:oklch(20% .01 250);border:1px solid oklch(35% .01 250);border-radius:8px;
 padding:8px 10px;font-size:12px;line-height:1.4;max-width:320px;z-index:60;color:oklch(92% .01 250)}
 .empty{color:var(--muted);padding:24px;border:1px dashed var(--line);border-radius:12px}
+
+@media (max-width: 640px){
+  .grid{grid-template-columns:1fr !important}
+  .card{overflow-x:auto}
+  main table, .content table{display:block;overflow-x:auto;white-space:nowrap;max-width:100%}
+  table{width:100%}
+  .content{margin-left:0 !important;padding:12px}
+  .sidebar{display:none}
+  .sideToggle{display:none}
+}
 """
 
 
@@ -669,6 +679,16 @@ def page_events(sid: str, league: str = "", stake: float | None = None,
             source = "архив football-data (live недоступен)"
         except Exception:
             rows = []
+    hist_movers, hist_stats = [], {}
+    try:
+        from app.bet import history as odds_hist
+        odds_hist.record(rows)                 # копим ряд «время → кэф» (только изменения)
+        hist_movers = odds_hist.movers(24, 3.0, 6)
+        for m in hist_movers:
+            m["series"] = [round(v, 3) for _, v in odds_hist.series(m["event"], m["outcome"], 40)]
+        hist_stats = odds_hist.stats()
+    except Exception:                          # noqa: BLE001
+        hist_movers, hist_stats = [], {}
     moves, moves_since = [], ""
     try:
         from app.bet import movement
@@ -693,7 +713,8 @@ def page_events(sid: str, league: str = "", stake: float | None = None,
                                "coupon": legs, "total_odds": total,
                                "stake": stake, "payout": payout, "source": source,
                                "feed_events": feed_events, "live": live_rows,
-                               "moves": moves, "moves_since": moves_since, "top": top})
+                               "moves": moves, "moves_since": moves_since, "top": top,
+                               "hist_movers": hist_movers, "hist_stats": hist_stats})
 
 
 def page_bets() -> str:
@@ -990,6 +1011,23 @@ def page_asset(symbol: str = "") -> str:
     table = "".join(f'<tr><td style="padding:5px 10px;color:var(--muted)">{html.escape(k)}</td>'
                     f'<td style="padding:5px 10px">{html.escape(str(v))}</td></tr>'
                     for k, v in rows)
+    spark = ""
+    try:
+        from app.ui import chartview as _cv
+        closes = [r["close"] for r in _cv.bars(sym, "1D", 120)][-60:]
+        if len(closes) > 5:
+            spark = ('<div class="card" style="margin-top:12px"><div class="k">Цена, 60 дней</div>'
+                     '<canvas id="assetSpark" width="600" height="90" style="width:100%;height:90px"></canvas>'
+                     '<script>(function(){var d=' + str([round(c, 3) for c in closes]) + ';'
+                     'var c=document.getElementById("assetSpark");if(!c||d.length<2)return;'
+                     'var x=c.getContext("2d");var mn=Math.min.apply(null,d),mx=Math.max.apply(null,d);'
+                     'var s=(mx-mn)||1;x.strokeStyle="#58a6ff";x.lineWidth=2;x.beginPath();'
+                     'd.forEach(function(v,i){var px=i*(c.width-4)/(d.length-1)+2;'
+                     'var py=c.height-2-((v-mn)/s)*(c.height-4);i?x.lineTo(px,py):x.moveTo(px,py);});'
+                     'x.stroke();})();</script>'
+                     f'<div class="sub">диапазон за период: {min(closes):.2f} – {max(closes):.2f}</div></div>')
+    except Exception:                     # noqa: BLE001
+        spark = ""
     kpis = ""
     if hist.get("bars"):
         def pct(v):
@@ -1007,7 +1045,7 @@ def page_asset(symbol: str = "") -> str:
                 f'<div class="card"><div class="k">Свечей в истории</div><div class="v">{hist["bars"]}</div></div>'
                 '</div>')
     body = (f'<div class="sub">Актив <b>{html.escape(name)}</b> · тикер {html.escape(sym)} · '
-            f'источник описания: MOEX ISS</div>{kpis}'
+            f'источник описания: MOEX ISS</div>{kpis}{spark}'
             f'<div class="card"><div class="k">О бумаге</div>'
             f'<table style="border-collapse:collapse;margin-top:6px">{table}</table></div>'
             '<div class="card" style="margin-top:12px"><div class="k">Совет по активу</div>'

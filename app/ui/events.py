@@ -85,6 +85,34 @@ def render(ctx: dict) -> str:
     payout_html = (f'<div class="sub" style="margin-top:8px">выплата при {ctx.get("stake")}: '
                    f'<b>{payout}</b></div>' if payout else "")
 
+    hist = ctx.get("hist_movers") or []
+    hist_stats = ctx.get("hist_stats") or {}
+    hist_html = ""
+    if hist:
+        cards = []
+        for m in hist:
+            pts = m.get("series") or []
+            data = ",".join(str(x) for x in pts)
+            color = "var(--red)" if m["pct"] < 0 else "var(--green)"
+            cards.append(
+                f'<div style="display:flex;align-items:center;gap:10px;padding:6px 0;'
+                f'border-bottom:1px solid var(--border)">'
+                f'<span style="flex:1;font-size:12px">{html.escape(m["event"])} · {m["outcome"]}</span>'
+                f'<canvas width="90" height="24" data-series="{data}" class="spark"></canvas>'
+                f'<span style="font-size:12px;color:var(--muted)">{m["first"]}→{m["last"]}</span>'
+                f'<b style="font-size:12px;color:{color}">{m["pct"]:+.1f}%</b></div>')
+        hist_html = ('<div class="card" style="margin-top:14px">'
+                     '<div class="k">Движение линии за 24 часа</div>'
+                     f'<div class="sub">точек истории: {hist_stats.get("points", 0)} · '
+                     f'событий: {hist_stats.get("events", 0)} · источник: Pinnacle + The Odds API</div>'
+                     + "".join(cards) +
+                     '<script>(function(){document.querySelectorAll("canvas.spark").forEach(function(c){'
+                     'var d=(c.dataset.series||"").split(",").filter(Boolean).map(Number);'
+                     'if(d.length<2)return;var x=c.getContext("2d");var mn=Math.min.apply(null,d),'
+                     'mx=Math.max.apply(null,d);var s=(mx-mn)||1;x.strokeStyle="#58a6ff";x.lineWidth=1.5;'
+                     'x.beginPath();d.forEach(function(v,i){var px=i*(c.width-2)/(d.length-1)+1;'
+                     'var py=c.height-1-((v-mn)/s)*(c.height-2);i?x.lineTo(px,py):x.moveTo(px,py);});'
+                     'x.stroke();});})();</script></div>')
     moves = ctx.get("moves") or []
     moves_html = ""
     if moves:
@@ -140,4 +168,4 @@ def render(ctx: dict) -> str:
             '<div class="sub" style="margin-top:10px">Это черновик, не ставка. Деньги не участвуют, '
             '18+. Журнал с EV — на странице «Ставки».</div>'
             '<form method="post" action="/coupon/clear" style="margin-top:8px">'
-            '<button style="padding:6px 12px">Очистить</button></form></div></div>' + feed_html)
+            '<button style="padding:6px 12px">Очистить</button></form></div></div>' + hist_html + feed_html)
