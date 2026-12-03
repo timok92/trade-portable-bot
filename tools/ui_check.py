@@ -80,7 +80,15 @@ def mobile(browser, base: str) -> None:
         pg.goto(base + url, wait_until="load", timeout=60000)
         time.sleep(3)
         wide = pg.evaluate("()=>document.documentElement.scrollWidth > window.innerWidth + 2")
-        check(f"мобильный {url}: без горизонтального скролла", not wide)
+        detail = ""
+        if wide:
+            offenders = pg.evaluate("""()=>{const o=[];document.querySelectorAll('body *').forEach(el=>{
+              const r=el.getBoundingClientRect();
+              if(r.right>window.innerWidth+2 && r.width>0 && el.children.length<4){
+                o.push(el.tagName+'#'+(el.id||'')+' w='+Math.round(r.width)+' r='+Math.round(r.right));}
+              });return o.slice(0,4);}""")
+            detail = "; ".join(offenders) or "элемент шире экрана не найден"
+        check(f"мобильный {url}: без горизонтального скролла", not wide, detail)
         pg.close()
 
 
