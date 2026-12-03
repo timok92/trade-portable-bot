@@ -20,6 +20,8 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: ui check
         run: |
-          python tools/serve_test.py --port 8897 &
+          python tools/serve_test.py --port 8897 > /tmp/srv.log 2>&1 &
           sleep 10
-          python tools/ui_check.py --port 8897
+          python tools/ui_check.py --port 8897; code=$?
+          kill %1 2>/dev/null || true
+          exit $code
