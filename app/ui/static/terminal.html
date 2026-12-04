@@ -26,13 +26,14 @@
   /* цифры не «прыгают» при тиках */
   #lastPrice, #pctDay, .brow, .trow, .num, td, th { font-variant-numeric: tabular-nums; }
   *{box-sizing:border-box; margin:0; padding:0; user-select:none;}
-  body{background:var(--bg); color:var(--text); font:13px/1.4 'Segoe UI',system-ui,sans-serif; height:100vh; display:flex; flex-direction:column; overflow:hidden;}
+  body{background:var(--bg); color:var(--text); font:14.5px/1.55 'Segoe UI',system-ui,sans-serif;
+    min-height:100vh; display:flex; flex-direction:column; overflow-y:auto; overflow-x:hidden;}
   /* ==== 1. ШАПКА ==== */
   #header{display:flex; align-items:center; gap:10px; padding:6px 10px; background:var(--panel); border-bottom:1px solid var(--border); flex-wrap:wrap;}
   #symSelect{background:#0d1117; color:var(--text); border:1px solid var(--border); padding:4px 8px; border-radius:4px;}
   .price-box{display:flex; align-items:baseline; gap:8px;}
-  #lastPrice{font-size:26px; font-weight:700; letter-spacing:.5px;}
-  #pctDay{font-size:14px;}
+  #lastPrice{font-size:30px; font-weight:700; letter-spacing:.5px;}
+  #pctDay{font-size:16px;}
   .tfs{display:flex; gap:2px;}
   .tf{padding:4px 9px; border:1px solid var(--border); border-radius:4px; cursor:pointer; color:var(--muted);}
   .tf.active{color:#fff; background:#29343f; border-color:var(--accent);}
@@ -48,12 +49,13 @@
   .tool:hover{background:#29343f; color:#fff;}
   #center{flex:1; display:flex; flex-direction:column; min-width:0;}
   /* график приоритетен: не меньше 58 % окна, иначе свечи «схлопываются» */
-  #chartWrap{flex:1 1 auto; position:relative; min-height:58vh;}
-  #lowpanels{flex:0 1 auto; max-height:34vh; overflow:auto; padding-right:4px}
+  #chartWrap{flex:0 0 auto; position:relative; height:62vh; min-height:420px;}
+  /* нижние панели больше не скрывают информацию: высота по содержимому */
+  #lowpanels{flex:0 0 auto; overflow:visible; max-height:none; padding-right:0}
   #chart{position:absolute; inset:0;}
   #indPanel{height:110px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:center; color:var(--muted); background:var(--panel);}
   /* ==== 4. WATCHLIST ==== */
-  #right{max-height:calc(100vh - 150px);overflow:auto;width:200px; background:var(--panel); border-left:1px solid var(--border); display:flex; flex-direction:column;}
+  #right{width:200px; background:var(--panel); border-left:1px solid var(--border); display:flex; flex-direction:column;}
   .wtitle{padding:6px 8px; border-bottom:1px solid var(--border); color:var(--muted); font-size:12px;}
   #wl{flex:1; overflow-y:auto;}
   .wrow{display:flex; align-items:center; padding:5px 8px; gap:6px; cursor:pointer; border-bottom:1px solid #1a2028;}
@@ -73,7 +75,7 @@
   .lot{flex:1; text-align:center; padding:2px 0; border:1px solid var(--border); border-radius:4px; cursor:pointer; color:var(--muted);}
   .lot.active{color:#fff; border-color:var(--accent); background:#223046;}
   #book{flex:1; overflow-y:auto; font-variant-numeric:tabular-nums;}
-  .brow{display:grid; grid-template-columns:1fr 72px 1fr; padding:1px 6px; cursor:pointer; position:relative; font-size:12px;}
+  .brow{display:grid; grid-template-columns:1fr 72px 1fr; padding:2px 6px; cursor:pointer; position:relative; font-size:13px;}
   .brow:hover{background:#232c38;}
   .brow .bp{color:var(--green); text-align:left;} .brow .ap{color:var(--red); text-align:right;}
   .brow .mid{text-align:center; color:var(--muted);}
@@ -82,7 +84,7 @@
   .av{left:0; background:rgba(224,85,92,.14); border-radius:2px;}
   .brow>span{position:relative; z-index:1;}
   .brow.big .bv{background:rgba(63,182,139,.42);} .brow.big .av{background:rgba(224,85,92,.42);}
-  #tape{height:150px; border-top:1px solid var(--border); overflow-y:auto; font-size:11px; font-variant-numeric:tabular-nums;}
+  #tape{max-height:none; border-top:1px solid var(--border); font-size:12px; font-variant-numeric:tabular-nums;}
   .trow{display:grid; grid-template-columns:56px 1fr 58px; padding:1px 8px;}
   .trow.big{font-weight:700; background:#1c2530;}
   /* ==== 9. НИЖНЯЯ ПАНЕЛЬ ==== */
@@ -221,8 +223,8 @@ body:has(#tpSideChk:checked){padding-left:0}
       <span id="heatNote" style="font-size:10px;color:var(--muted);white-space:nowrap">объёмы по цене</span>
     </div>
     <div id="lowpanels">
-    <div id="profile" data-tip="Профиль объёма по ценам: где торговали больше" style="display:flex;flex-direction:column;gap:1px;margin-top:4px;max-height:78px;overflow:hidden;font-size:10px"></div>
-  <div id="footprint" data-tip="Футпринт: объёмы покупок/продаж по ценам внутри минуты (из потока сделок)" style="margin-top:6px;font-size:11px;color:var(--muted);max-height:120px;overflow:auto"></div>
+    <div id="profile" data-tip="Профиль объёма по ценам: где торговали больше" style="display:flex;flex-direction:column;gap:1px;margin-top:4px;font-size:11.5px"></div>
+  <div id="footprint" data-tip="Футпринт: объёмы покупок/продаж по ценам внутри минуты (из потока сделок)" style="margin-top:6px;font-size:11px;color:var(--muted);"></div>
   <div id="fcstPanel" style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px">
     <b style="font-size:12px;color:var(--txt)">Прогноз по активу</b>
     <span id="fcstBig" style="font-size:18px;font-weight:700;margin-left:8px">—</span>
@@ -230,13 +232,13 @@ body:has(#tpSideChk:checked){padding-left:0}
     <div id="fcstParts" style="font-size:11px;color:var(--muted);margin-top:2px"></div>
     <div style="font-size:10.5px;color:var(--muted);margin-top:2px">эвристика по 5 признакам — не гарантия и не совет</div>
   </div>
-  <div id="assetNews" data-tip="Новости по выбранному активу + разбор локального ИИ"
+  <div id="assetNews" data-tip="Новости по активу: разбор заголовков и совет, что делать"
    style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px;font-size:12px;color:var(--muted)">
    <b style="color:var(--txt)">Новости по активу</b>
    <button id="assetAi" style="margin-left:8px;background:#1c2129;border:1px solid var(--border);
-     color:inherit;border-radius:6px;padding:2px 8px;cursor:pointer;font-size:11px">Анализ ИИ</button>
+     color:inherit;border-radius:6px;padding:2px 8px;cursor:pointer;font-size:11px">Разбор новостей</button>
    <button id="assetAdvice" style="margin-left:4px;background:#1c2129;border:1px solid var(--border);
-     color:inherit;border-radius:6px;padding:2px 8px;cursor:pointer;font-size:11px">Совет ИИ</button>
+     color:inherit;border-radius:6px;padding:2px 8px;cursor:pointer;font-size:11px">Совет: что делать</button>
    <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center">
      <input id="newsQ" placeholder="поиск по новостям" autocomplete="off"
        style="flex:1;min-width:140px;padding:4px 8px;background:#11161d;color:inherit;
@@ -749,10 +751,18 @@ function renderPrice(){
 
 /* ---------- Стакан: клик по цене -> окно заявки ---------- */
 function renderBook(d){
-  const maxV=Math.max(...d.bids.map(x=>+x[1]),...d.asks.map(x=>+x[1]));
+  // пустые уровни (объём 0) — мусор: не рисуем, показываем только реальные заявки
+  const asks=(d.asks||[]).filter(x=>x && +x[1]>0).slice(0,5);
+  const bids=(d.bids||[]).filter(x=>x && +x[1]>0).slice(0,5);
+  if(!asks.length && !bids.length){
+    $('book').innerHTML='<div class="brow"><span></span><span class="mid">стакан пуст</span><span></span></div>';
+    return;
+  }
+  const all=[...asks,...bids].map(x=>+x[1]);
+  const maxV=Math.max.apply(null,all)||1;
   const rows=[];
-  for(let i=4;i>=0;i--) rows.push(bookRow(d.asks[i],'a',maxV));   // аски сверху (перевёрнуто)
-  for(let i=0;i<5;i++)  rows.push(bookRow(d.bids[i],'b',maxV));   // биды снизу
+  for(let i=asks.length-1;i>=0;i--) rows.push(bookRow(asks[i],'a',maxV));
+  for(let i=0;i<bids.length;i++)  rows.push(bookRow(bids[i],'b',maxV));
   $('book').innerHTML=rows.join('');
   $('stUpl').textContent='Обновление стакана: '+(d.E?new Date(d.E).toLocaleTimeString():'100 мс');
 }

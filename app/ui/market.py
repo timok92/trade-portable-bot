@@ -90,19 +90,19 @@ def render(ctx: dict) -> str:
 
 MARKET_CSS = """
 .mlist{display:flex;flex-direction:column;gap:8px;margin-top:12px}
-.mcard{display:grid;grid-template-columns:1fr 120px 150px 170px;align-items:center;gap:10px;
+.mcard{display:grid;grid-template-columns:1fr 120px 160px 180px;align-items:center;gap:12px;
   background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
 .mcard:hover{border-color:var(--accent)}
 .mleft{display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit;min-width:0}
 .mico{width:30px;height:30px;border-radius:50%;background:var(--panel2, oklch(27% 0 0));
   display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex:0 0 auto}
 .mnames{display:flex;flex-direction:column;min-width:0}
-.mnames b{font-size:14px}
-.sub2{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mnames b{font-size:16px}
+.sub2{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mprice{display:flex;flex-direction:column;text-align:right;font-variant-numeric:tabular-nums}
-.mprice b{font-size:15px}
+.mprice b{font-size:17px}
 .mact{display:flex;gap:6px;justify-content:flex-end}
-.mact a{padding:6px 12px;border-radius:8px;text-decoration:none;font-size:13px;color:#0b0e12;font-weight:600}
+.mact a{padding:8px 14px;border-radius:8px;text-decoration:none;font-size:14.5px;color:#0b0e12;font-weight:600}
 .mact .buy{background:var(--green)}
 .mact .sell{background:var(--red)}
 .mspark{align-self:center}

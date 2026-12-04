@@ -91,18 +91,20 @@ CSS = """
 :root{--bg:oklch(17.5% 0 0);--panel:oklch(23.5% 0 0);--panel2:oklch(27% 0 0);
 --text:oklch(93% 0 0);--muted:oklch(68% 0 0);--line:oklch(32% 0 0);
 --green:oklch(71% .19 148);--red:oklch(63% .24 31);--accent:oklch(55% .24 264);--gold:oklch(78% .15 85)}
-body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.6 system-ui,sans-serif}
 td,th,.v,.k,.num{font-variant-numeric:tabular-nums}
-main{max-width:1024px;margin:0 auto;padding:28px 24px}
-h1{font-size:20px;font-weight:600;margin:0 0 6px}
-.sub{color:var(--muted);font-size:13px;margin-bottom:20px}
+main{max-width:1100px;margin:0 auto;padding:32px 26px}
+h1{font-size:28px;font-weight:650;letter-spacing:-.01em;margin:0 0 8px}
+h2{font-size:22px}
+h3{font-size:19px;margin:18px 0 8px}
+.sub{color:var(--muted);font-size:15px;line-height:1.5;margin-bottom:18px}
 nav{display:flex;gap:14px;margin-bottom:20px;flex-wrap:wrap;align-items:flex-start}
 .navgroup{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .navlabel{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:oklch(58% .01 250);margin-right:2px}
-nav a{color:var(--text);text-decoration:none;padding:6px 12px;border:1px solid var(--line);border-radius:8px;font-size:14px}
+nav a{color:var(--text);text-decoration:none;padding:7px 13px;border:1px solid var(--line);border-radius:8px;font-size:15px}
 nav a.on{background:var(--panel)}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px}
-.card{background:var(--panel);border-radius:12px;padding:16px}
+.card{font-size:15.5px;background:var(--panel);border-radius:12px;padding:16px}
 .k{color:var(--muted);font-size:13px}.v{font-size:26px;font-weight:600;margin-top:4px}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
@@ -134,8 +136,8 @@ padding:8px 10px;font-size:12px;line-height:1.4;max-width:320px;z-index:60;color
 }
 @media (max-width: 640px){
   .grid{grid-template-columns:1fr !important}
-  .card{overflow-x:auto}
-  main table, .content table{display:block;overflow-x:auto;white-space:nowrap;max-width:100%}
+  main table, .content table{font-size:15px;display:block;max-width:100%;overflow-x:auto}
+  .card, .mcard{min-width:0}
   table{width:100%}
   .content{margin-left:0 !important;padding:12px}
   .sidebar{display:none}
@@ -1157,16 +1159,14 @@ def page_picks() -> str:
             f'<td>{html.escape(str(r.get("name", "")))}</td>'
             f'<td align="right">{r.get("price")}</td>'
             f'<td align="right">{r.get("momentum")}%</td>'
-            f'<td align="right">{r.get("vol")}%</td>'
-            f'<td align="right">{(str(r.get("yield")) + "%") if r.get("yield") else "—"}</td></tr>'
+            f'<td align="right">{r.get("vol")}%</td></tr>'
             for r in pack["rows"])
         blocks.append(f'<div class="card" style="margin-bottom:12px"><div class="k">{pack["title"]}</div>'
                       f'<div class="sub">{pack["why"]}</div>'
                       '<table style="width:100%;border-collapse:collapse"><tr>'
                       '<th align="left">тикер</th><th align="left">название</th><th align="right">цена</th>'
-                      '<th align="right">импульс 1м</th><th align="right">волат.</th>'
-                      '<th align="right">дивиденд</th></tr>'
-                      + (rows or '<tr><td colspan=6 class="sub">нет данных</td></tr>') + '</table></div>')
+                      '<th align="right">импульс 1м</th><th align="right">волат.</th></tr>'
+                      + (rows or '<tr><td colspan=5 class="sub">нет данных</td></tr>') + '</table></div>')
     body = ('<div class="sub">Три корзины по эвристике (импульс, волатильность, последний дивиденд). '
             'Это не инвестиционная рекомендация и не обещание доходности.</div>' + "".join(blocks))
     return _shell("ИИ-портфели", "/picks", body)
@@ -1299,11 +1299,8 @@ def page_bet(message: str = "") -> str:
         api_ok, api_why = oddsapi.available()
     except Exception:                    # noqa: BLE001
         api_ok, api_why = False, "модуль недоступен"
-    body_top = ('<div class="strip" style="margin-bottom:10px">'
-                '<a class="pill" href="/events">События и линии →</a> '
-                '<a class="pill" href="/events?top=1">Топ-лиги →</a> '
-                f'<span class="pill">The Odds API: {"ключ задан" if api_ok else "нет ключа"}</span>'
-                '</div>')
+    body_top = (f'<div class="sub" style="margin-bottom:12px">источники линий: Pinnacle (без ключа) · '
+                f'The Odds API: {"ключ задан" if api_ok else "нет ключа"}</div>')
     body = f'''<div class="grid">
 <div class="card"><div class="k">Ставок в журнале</div><div class="v">{stats["n"]}</div></div>
 <div class="card"><div class="k">Рассчитано</div><div class="v">{stats["settled"]}</div></div>

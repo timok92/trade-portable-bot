@@ -28,8 +28,10 @@ def render(ctx: dict) -> str:
 
     leagues = sorted({e["league"] for e in events if e.get("league")})
     top_on = bool(ctx.get("top"))
-    chips = [f'<a class="pill{" ok" if top_on else ""}" href="/events?top=1">топ-лиги</a>',
-             '<a class="pill" href="/events">все</a>'] + [
+    chips = [f'<a class="pill{" ok" if top_on else ""}" href="/events?top=1">топ-лиги</a>']
+    if top_on or league_filter:                     # «все» нужно только когда фильтр включён
+        chips.append('<a class="pill" href="/events">все</a>')
+    chips += [
         f'<a class="pill{" ok" if league_filter == lg else ""}" '
         f'href="/events?league={html.escape(lg)}">{html.escape(lg)}</a>' for lg in leagues[:8]]
 
