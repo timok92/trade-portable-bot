@@ -14,9 +14,21 @@ import os
 import sys
 from http.server import BaseHTTPRequestHandler
 
+import shutil
+import tempfile
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if ROOT not in sys.path:
-    sys.path.insert(0, ROOT)
+# /var/task только для чтения, а приложение пишет keys/, data/, logs/.
+# Поэтому один раз копируем себя в /tmp (там запись разрешена) и работаем оттуда.
+RUN = os.path.join(tempfile.gettempdir(), "trade-portable-run")
+if not os.path.isdir(RUN):
+    try:
+        shutil.copytree(ROOT, RUN)
+    except Exception:                      # noqa: BLE001 — если копия уже есть
+        pass
+for path in (RUN, ROOT):
+    if os.path.isdir(path) and path not in sys.path:
+        sys.path.insert(0, path)
 
 
 class handler(BaseHTTPRequestHandler):          # noqa: N801 — требует Vercel
