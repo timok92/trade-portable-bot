@@ -88,9 +88,11 @@ def _pid_alive(pid: int) -> bool:
         return False
 
 CSS = """
-:root{--bg:oklch(18% .01 250);--panel:oklch(23% .01 250);--text:oklch(94% .01 250);
---muted:oklch(65% .01 250);--line:oklch(30% .01 250)}
+:root{--bg:oklch(17.5% 0 0);--panel:oklch(23.5% 0 0);--panel2:oklch(27% 0 0);
+--text:oklch(93% 0 0);--muted:oklch(68% 0 0);--line:oklch(32% 0 0);
+--green:oklch(71% .19 148);--red:oklch(63% .24 31);--accent:oklch(55% .24 264);--gold:oklch(78% .15 85)}
 body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+td,th,.v,.k,.num{font-variant-numeric:tabular-nums}
 main{max-width:1024px;margin:0 auto;padding:28px 24px}
 h1{font-size:20px;font-weight:600;margin:0 0 6px}
 .sub{color:var(--muted);font-size:13px;margin-bottom:20px}
@@ -119,6 +121,17 @@ background:oklch(20% .01 250);border:1px solid oklch(35% .01 250);border-radius:
 padding:8px 10px;font-size:12px;line-height:1.4;max-width:320px;z-index:60;color:oklch(92% .01 250)}
 .empty{color:var(--muted);padding:24px;border:1px dashed var(--line);border-radius:12px}
 
+.bottomnav{display:none}
+.buy,.sell{font-weight:600}
+@media (max-width: 900px){
+  .bottomnav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:90;
+    background:var(--panel);border-top:1px solid var(--line);padding:6px 4px;
+    justify-content:space-around}
+  .bottomnav a{color:var(--muted);text-decoration:none;font-size:11px;text-align:center;
+    padding:4px 6px;border-radius:8px;flex:1}
+  .bottomnav a.on{color:var(--text);background:var(--panel2, oklch(27% 0 0))}
+  body{padding-bottom:56px}
+}
 @media (max-width: 640px){
   .grid{grid-template-columns:1fr !important}
   .card{overflow-x:auto}
@@ -212,6 +225,7 @@ def _capital_line_disabled() -> str:
 
 from app.ui.assets import (LEFT_CSS as _LEFT_CSS, sidebar_html as _sidebar_html,
                            SIDEBAR_TOGGLE as _SIDEBAR_TOGGLE)
+from app.ui.market import MARKET_CSS as _MARKET_CSS
 
 
 def _shell(title, active, body):
@@ -228,7 +242,7 @@ def _shell(title, active, body):
     data_now = dash.msk(s["data_ts"]) if s.get("data_ts") else "нет"
     checked_now = dash.msk(s.get("checked"))
     return f"""<!doctype html><html lang="ru"><meta charset="utf-8">
-<title>{title} — trade-portable</title><style>{CSS}{_LEFT_CSS}</style>
+<title>{title} — trade-portable</title><style>{CSS}{_LEFT_CSS}{_MARKET_CSS}</style>
 {_SIDEBAR_TOGGLE}
 {_sidebar_html(active)}
 <main class="content">
@@ -242,6 +256,13 @@ def _shell(title, active, body):
   <span class="pill">данные: {data_now}</span>
   <span class="pill">сводка: {checked_now}</span>
 </div>
+<nav class="bottomnav">
+  <a href="/market" class="{'on' if active == '/market' else ''}">Рынок</a>
+  <a href="/chart" class="{'on' if active == '/chart' else ''}">График</a>
+  <a href="/events" class="{'on' if active == '/events' else ''}">Ставки</a>
+  <a href="/positions" class="{'on' if active == '/positions' else ''}">Портфель</a>
+  <a href="/settings" class="{'on' if active == '/settings' else ''}">Ещё</a>
+</nav>
 <div id="palette" style="display:none;position:fixed;inset:0;background:oklch(10% .01 250 / .75);
   z-index:120;align-items:flex-start;justify-content:center">
   <div style="margin-top:8vh;width:min(720px,92vw);background:oklch(22% .01 250);
@@ -996,6 +1017,76 @@ def page_learn(answered: str = "") -> str:
     return _shell("Обучение", "/learn", body)
 
 
+SPARKS: dict[str, tuple[float, list[float]]] = {}
+
+
+def _spark_series(sym: str) -> list[float]:
+    """24 точки (часы) по инструменту: крипта — Binance, остальное — MOEX ISS."""
+    import time as _t
+    hit = SPARKS.get(sym)
+    if hit and _t.time() - hit[0] < 120:
+        return hit[1]
+    closes: list[float] = []
+    try:
+        if sym.endswith("USDT"):
+            import json as _json
+            import urllib.request as _u
+            url = ("https://data-api.binance.vision/api/v3/klines?symbol=" + sym +
+                   "&interval=1h&limit=24")
+            with _u.urlopen(_u.Request(url, headers={"User-Agent": "trade-portable/0.4"}),
+                            timeout=8) as r:
+                raw = _json.loads(r.read() or "[]")
+            closes = [float(k[4]) for k in raw]
+        else:
+            closes = [float(b["close"]) for b in chartview.bars(sym, "60", 24)]
+    except Exception:                      # noqa: BLE001 — сеть/инструмент
+        closes = []
+    SPARKS[sym] = (_t.time(), closes)
+    return closes
+
+
+def page_market(tab: str = "popular") -> str:
+    """Дашборд рынка: списки по рынкам, спарклайны, кнопки сделки."""
+    from app.data import crypto, moex_catalog
+    from app.ui import market as market_view
+    items = {i["symbol"]: i for i in moex_catalog.all_items()}
+    try:
+        quotes = moex_catalog.quotes()
+    except Exception:                      # noqa: BLE001
+        quotes = {}
+
+    def moex_row(sym: str) -> dict | None:
+        item = items.get(sym)
+        q = quotes.get(sym) or {}
+        if not item or not q.get("price"):
+            return None
+        return {"symbol": sym, "name": item.get("name", sym), "price": q["price"],
+                "change": q.get("change") or 0.0, "market": item.get("market")}
+
+    rows: list[dict] = []
+    if tab == "crypto":
+        rows = crypto.tickers()
+    elif tab == "popular":
+        rows = [r for r in (moex_row(s) for s in market_view.POPULAR if s in items) if r]
+        rows += crypto.tickers()[:(2 if rows else 5)]
+    elif tab == "indexes":
+        rows = [r for r in (moex_row(s) for s, i in items.items() if i.get("market") == "index") if r]
+    elif tab == "currency":
+        wanted = ("USDRUB_TOM", "EURRUB_TOM", "CNYRUB_TOM", "GBPRUB_TOM", "JPYRUB_TOM")
+        rows = [r for r in (moex_row(s) for s in wanted) if r]
+    elif tab == "futures":
+        syms = [s for s, i in items.items() if i.get("market") == "futures"][:20]
+        rows = [r for r in (moex_row(s) for s in syms) if r]
+    else:                                   # stocks
+        pairs = [(s, (quotes.get(s) or {}).get("change") or 0)
+                 for s, i in items.items() if i.get("market") == "stock" and quotes.get(s)]
+        pairs.sort(key=lambda x: -abs(x[1]))
+        rows = [r for r in (moex_row(s) for s, _ in pairs[:24]) if r]
+    rows.sort(key=lambda r: -(r.get("change") or 0))
+    body = market_view.render({"rows": rows[:24], "tab": tab})
+    return _shell("Рынок", "/market", body)
+
+
 def page_asset(symbol: str = "") -> str:
     """Карточка актива: описание из ISS, история по свечам, новости, совет ИИ."""
     from app.data import aliases, profile
@@ -1568,6 +1659,19 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/terminal":
             return _redirect(self, "/chart")
+        if path == "/market":
+            params = parse_qs(urlparse(self.path).query)
+            self._send_html(page_market(params.get("tab", ["popular"])[0]).encode())
+            return
+        if path == "/api/sparks" and _authed(self):
+            syms = [x.strip().upper() for x in (qs.get("symbols", [""])[0] or "").split(",") if x.strip()]
+            from concurrent.futures import ThreadPoolExecutor
+            out: dict[str, list[float]] = {}
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                for sym, series in zip(syms[:24], pool.map(_spark_series, syms[:24])):
+                    if series:
+                        out[sym] = [round(v, 4) for v in series[-24:]]
+            return self._json(out)
         if path == "/asset":
             params = parse_qs(urlparse(self.path).query)
             self._send_html(page_asset(params.get("symbol", [""])[0]).encode())

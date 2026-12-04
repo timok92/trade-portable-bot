@@ -10,9 +10,21 @@
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 <style>
   :root{
-    --bg:#0d1117; --panel:#161b22; --border:#21262d; --text:#c9d1d9; --muted:#8b949e;
-    --green:#3fb68b; --red:#e0555c; --accent:#58a6ff; --gold:#d29922;
+    /* Токены дизайн-системы (03.12.2026): графит, неон-зелёный/красный, электрик-синий.
+       Значения в oklch; hex в комментарии — исходник из ТЗ. */
+    --bg:oklch(17.5% 0 0);            /* #121212 */
+    --panel:oklch(23.5% 0 0);         /* #1E1E1E */
+    --panel2:oklch(27% 0 0);
+    --border:oklch(32% 0 0);
+    --text:oklch(93% 0 0);
+    --muted:oklch(68% 0 0);
+    --green:oklch(71% 0.19 148);      /* #00C853 */
+    --red:oklch(63% 0.24 31);         /* #FF3D00 */
+    --accent:oklch(55% 0.24 264);     /* #2962FF */
+    --gold:oklch(78% 0.15 85);
   }
+  /* цифры не «прыгают» при тиках */
+  #lastPrice, #pctDay, .brow, .trow, .num, td, th { font-variant-numeric: tabular-nums; }
   *{box-sizing:border-box; margin:0; padding:0; user-select:none;}
   body{background:var(--bg); color:var(--text); font:13px/1.4 'Segoe UI',system-ui,sans-serif; height:100vh; display:flex; flex-direction:column; overflow:hidden;}
   /* ==== 1. ШАПКА ==== */
@@ -135,6 +147,14 @@
   #symSearch{max-width:120px}
   #heatNote{display:none}
 }
+  .bottomnav{display:none}
+  @media (max-width: 900px){
+    .bottomnav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:95;
+      background:var(--panel);border-top:1px solid var(--border);padding:6px 4px;justify-content:space-around}
+    .bottomnav a{color:var(--muted);text-decoration:none;font-size:11px;flex:1;text-align:center;padding:4px}
+    .bottomnav a.on{color:var(--text);background:var(--panel2)}
+    body{padding-bottom:54px}
+  }
 </style>
 </head>
 <body>
@@ -1331,5 +1351,9 @@ if(location.search.indexOf('e2e=1')>=0){
   </div>
 </div>
 <script src="/static/palette.js"></script>
+<nav class="bottomnav">
+  <a href="/market">Рынок</a><a href="/chart" class="on">График</a>
+  <a href="/events">Ставки</a><a href="/positions">Портфель</a><a href="/settings">Ещё</a>
+</nav>
 </body>
 </html>
