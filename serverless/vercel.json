@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "echo skip-deps",
+  "buildCommand": "cp -r ../app ./app && mkdir -p tools && cp ../tools/bot_webhook.py tools/bot_webhook.py && cp -r ../config ./config || true",
+  "functions": {
+    "api/index.py": { "maxDuration": 30, "includeFiles": ["app/**", "tools/**", "config/**"] }
+  }
+}
