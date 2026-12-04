@@ -21,6 +21,13 @@ if ROOT not in sys.path:
 
 class handler(BaseHTTPRequestHandler):          # noqa: N801 — требует Vercel
     def do_GET(self):                           # noqa: N802
+        if "diag" in self.path:
+            import glob
+            return self._send({"ok": True, "root": ROOT, "cwd": os.getcwd(),
+                               "app_dir": os.path.isdir(os.path.join(ROOT, "app")),
+                               "tools_dir": os.path.isdir(os.path.join(ROOT, "tools")),
+                               "files": len(glob.glob(os.path.join(ROOT, "**"), recursive=True)),
+                               "token_env": bool(os.environ.get("TELEGRAM_BOT_TOKEN"))})
         if self.path.startswith("/health") or self.path.startswith("/api/index"):
             return self._send({"ok": True, "mode": "vercel"})
         self._send({"ok": False, "reason": "not found"}, 404)
