@@ -47,7 +47,9 @@
   .tool{width:30px; height:30px; display:flex; align-items:center; justify-content:center; border-radius:4px; cursor:pointer; color:var(--muted);}
   .tool:hover{background:#29343f; color:#fff;}
   #center{flex:1; display:flex; flex-direction:column; min-width:0;}
-  #chartWrap{flex:1; position:relative; min-height:0;}
+  /* график приоритетен: не меньше 58 % окна, иначе свечи «схлопываются» */
+  #chartWrap{flex:1 1 auto; position:relative; min-height:58vh;}
+  #lowpanels{flex:0 1 auto; max-height:34vh; overflow:auto; padding-right:4px}
   #chart{position:absolute; inset:0;}
   #indPanel{height:110px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:center; color:var(--muted); background:var(--panel);}
   /* ==== 4. WATCHLIST ==== */
@@ -218,6 +220,7 @@ body:has(#tpSideChk:checked){padding-left:0}
       <canvas id="heat" style="flex:1;height:26px;border-radius:5px;background:var(--panel)"></canvas>
       <span id="heatNote" style="font-size:10px;color:var(--muted);white-space:nowrap">объёмы по цене</span>
     </div>
+    <div id="lowpanels">
     <div id="profile" data-tip="Профиль объёма по ценам: где торговали больше" style="display:flex;flex-direction:column;gap:1px;margin-top:4px;max-height:78px;overflow:hidden;font-size:10px"></div>
   <div id="footprint" data-tip="Футпринт: объёмы покупок/продаж по ценам внутри минуты (из потока сделок)" style="margin-top:6px;font-size:11px;color:var(--muted);max-height:120px;overflow:auto"></div>
   <div id="fcstPanel" style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px">
@@ -249,6 +252,7 @@ body:has(#tpSideChk:checked){padding-left:0}
    <div id="assetNewsBody" style="margin-top:6px">загрузка…</div>
  </div>
   <div id="indPanel" data-tip="Панель индикаторов: RSI/MACD/объём — сворачиваемые окна под графиком">Панель индикаторов (свернуть/развернуть)</div>
+    </div>
   </div>
 
   <!-- ==== 4. WATCHLIST: живые цены через stream !miniTicker@arr ==== -->

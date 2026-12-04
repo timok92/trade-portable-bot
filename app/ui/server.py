@@ -233,12 +233,17 @@ def _shell(title, active, body):
     stop_now = s["stop"]
     brain_now = "готов" if _probe(CONFIG["ports"]["brain"]) else "не поднят"
     bot_now = "нет данных"
-    _pid = ROOT / "logs" / "bot.pid"
-    if _pid.exists():
-        try:
-            bot_now = "жив" if _pid_alive(int(_pid.read_text(encoding="utf-8").strip())) else "не отвечает"
-        except ValueError:
-            pass
+    _bot_cfg = (CONFIG.get("bot") or {})
+    if str(_bot_cfg.get("mode", "local")).lower() == "cloud" and _bot_cfg.get("url"):
+        bot_now = "жив (облако)" if _cloud_bot_ok(str(_bot_cfg["url"])) else "облако не отвечает"
+    else:
+        _pid = ROOT / "logs" / "bot.pid"
+        if _pid.exists():
+            try:
+                bot_now = ("жив" if _pid_alive(int(_pid.read_text(encoding="utf-8").strip()))
+                           else "не отвечает")
+            except ValueError:
+                pass
     data_now = dash.msk(s["data_ts"]) if s.get("data_ts") else "нет"
     checked_now = dash.msk(s.get("checked"))
     return f"""<!doctype html><html lang="ru"><meta charset="utf-8">
@@ -1107,6 +1112,94 @@ def page_market(tab: str = "popular") -> str:
     return _shell("Рынок", "/market", body)
 
 
+def page_bookmarks(saved: str = "") -> str:
+    from app.ui import extras
+    rows = extras.bookmarks()
+    note = f'<div class="empty">{html.escape(saved)}</div>' if saved else ""
+    items = "".join(
+        f'<div class="card" style="margin-bottom:8px"><div class="k">{html.escape(b["title"])}</div>'
+        f'<div class="sub"><a href="{html.escape(b["url"])}">{html.escape(b["url"])}</a></div>'
+        f'{(f"<div class=\'sub\'>{html.escape(b.get('note') or '')}</div>") if b.get("note") else ""}'
+        f'<form method="post" action="/bookmarks/remove" style="margin-top:6px">'
+        f'<input type="hidden" name="url" value="{html.escape(b["url"])}">'
+        f'<button style="padding:4px 10px">Удалить</button></form></div>' for b in rows)
+    body = (note + '<div class="card"><div class="k">Новая закладка</div>'
+            '<form method="post" action="/bookmarks/add" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">'
+            '<input name="title" placeholder="Название" style="padding:8px;flex:1;min-width:180px">'
+            '<input name="url" placeholder="/chart?t=SBER или ссылка" style="padding:8px;flex:2;min-width:220px">'
+            '<input name="note" placeholder="заметка" style="padding:8px;flex:1;min-width:160px">'
+            '<button style="padding:8px 14px">Добавить</button></form></div>'
+            f'<div style="margin-top:12px">{items or "<div class=\'empty\'>Пока пусто.</div>"}</div>')
+    return _shell("Закладки", "/bookmarks", body)
+
+
+def page_notifications() -> str:
+    from app.ui import extras
+    rows = extras.notifications(40)
+    table = "".join(
+        f'<tr><td style="color:var(--muted)">{dash.msk(r["ts"])}</td>'
+        f'<td><span class="pill">{html.escape(r["kind"])}</span></td>'
+        f'<td>{html.escape(r["text"][:160])}</td></tr>' for r in rows)
+    body = ('<div class="sub">Всё, что уже произошло: алерты, сделки, сторож. '
+            'Новых «пушей» нет — это журнал событий.</div>'
+            '<table style="width:100%;border-collapse:collapse">'
+            '<tr><th align="left">время</th><th align="left">тип</th><th align="left">событие</th></tr>'
+            + (table or '<tr><td colspan=3 class="sub">событий нет</td></tr>') + '</table>')
+    return _shell("Уведомления", "/notifications", body)
+
+
+def page_picks() -> str:
+    from app.ui import extras
+    blocks = []
+    for pack in extras.picks(5):
+        rows = "".join(
+            f'<tr><td><a href="/asset?symbol={html.escape(r["symbol"])}">{html.escape(r["symbol"])}</a></td>'
+            f'<td>{html.escape(str(r.get("name", "")))}</td>'
+            f'<td align="right">{r.get("price")}</td>'
+            f'<td align="right">{r.get("momentum")}%</td>'
+            f'<td align="right">{r.get("vol")}%</td>'
+            f'<td align="right">{(str(r.get("yield")) + "%") if r.get("yield") else "—"}</td></tr>'
+            for r in pack["rows"])
+        blocks.append(f'<div class="card" style="margin-bottom:12px"><div class="k">{pack["title"]}</div>'
+                      f'<div class="sub">{pack["why"]}</div>'
+                      '<table style="width:100%;border-collapse:collapse"><tr>'
+                      '<th align="left">тикер</th><th align="left">название</th><th align="right">цена</th>'
+                      '<th align="right">импульс 1м</th><th align="right">волат.</th>'
+                      '<th align="right">дивиденд</th></tr>'
+                      + (rows or '<tr><td colspan=6 class="sub">нет данных</td></tr>') + '</table></div>')
+    body = ('<div class="sub">Три корзины по эвристике (импульс, волатильность, последний дивиденд). '
+            'Это не инвестиционная рекомендация и не обещание доходности.</div>' + "".join(blocks))
+    return _shell("ИИ-портфели", "/picks", body)
+
+
+def page_copy(message: str = "") -> str:
+    from app.ui import extras
+    st = extras.copy_stats()
+    data = extras.copy_state()
+    rows = "".join(
+        f'<tr><td>{html.escape(str(r.get("ticker")))}</td>'
+        f'<td align="right">{r.get("pnl_pct")}%</td>'
+        f'<td style="color:var(--muted)">{dash.msk(r.get("ts"))}</td></tr>'
+        for r in (data.get("copied") or [])[-15:][::-1])
+    msg = f'<div class="empty">{html.escape(message)}</div>' if message else ""
+    body = (msg + f'<div class="sub">Копирование собственных paper-сделок с множителем '
+                  f'(сейчас ×{st["multiplier"]}). Чужих счетов и лицензий не требуется — '
+                  'это зеркало вашего же журнала.</div>'
+            f'<div class="grid" style="margin:12px 0"><div class="card"><div class="k">Скопировано</div>'
+            f'<div class="v">{st["n"]}</div></div>'
+            f'<div class="card"><div class="k">Суммарный P&L</div><div class="v">{st["pnl_pct"]}%</div></div>'
+            f'<div class="card"><div class="k">Статус</div><div class="v">{"вкл" if data.get("on") else "выкл"}</div></div></div>'
+            '<form method="post" action="/copy/sync" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">'
+            f'<label class="sub">Множитель<br><input name="multiplier" type="number" step="0.1" min="0.1" max="5" '
+            f'value="{st["multiplier"]}" style="padding:8px;width:110px"></label>'
+            '<button style="padding:9px 16px">Синхронизировать сделки</button></form>'
+            '<table style="width:100%;border-collapse:collapse;margin-top:12px">'
+            '<tr><th align="left">тикер</th><th align="right">P&L с множителем</th><th align="left">когда</th></tr>'
+            + (rows or '<tr><td colspan=3 class="sub">пока нечего копировать: в журнале нет закрытых сделок</td></tr>')
+            + '</table>')
+    return _shell("Копирование", "/copy", body)
+
+
 def page_calendar() -> str:
     from app.ui import tools_pages
     return _shell("Календарь", "/calendar", tools_pages.render_calendar(tools_pages.dividends()))
@@ -1717,6 +1810,20 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/terminal":
             return _redirect(self, "/chart")
+        if path == "/bookmarks":
+            params = parse_qs(urlparse(self.path).query)
+            self._send_html(page_bookmarks(params.get("saved", [""])[0]).encode())
+            return
+        if path == "/notifications":
+            self._send_html(page_notifications().encode())
+            return
+        if path == "/picks":
+            self._send_html(page_picks().encode())
+            return
+        if path == "/copy":
+            params = parse_qs(urlparse(self.path).query)
+            self._send_html(page_copy(params.get("msg", [""])[0]).encode())
+            return
         if path == "/calendar":
             self._send_html(page_calendar().encode())
             return
@@ -2069,6 +2176,22 @@ class Handler(BaseHTTPRequestHandler):
                 accounts.save({"real": real})
             ui_state.save(data)
             return _redirect(self, "/settings?tab=" + form.get("tab", "charts") + "&saved=сохранено")
+        if path == "/bookmarks/add":
+            from app.ui import extras
+            extras.add_bookmark(form.get("title", ""), form.get("url", ""), form.get("note", ""))
+            return _redirect(self, "/bookmarks?saved=добавлено")
+        if path == "/bookmarks/remove":
+            from app.ui import extras
+            extras.remove_bookmark(form.get("url", ""))
+            return _redirect(self, "/bookmarks?saved=удалено")
+        if path == "/copy/sync":
+            from app.ui import extras
+            try:
+                mult = float(form.get("multiplier") or 1)
+            except ValueError:
+                mult = 1.0
+            extras.copy_sync(multiplier=mult)
+            return _redirect(self, "/copy?msg=синхронизировано")
         if path == "/2fa/start":
             from app.core import totp
             secret = totp.new_secret()

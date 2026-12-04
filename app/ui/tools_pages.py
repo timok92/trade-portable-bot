@@ -96,7 +96,9 @@ def render_calendar(divs: list[dict]) -> str:
                  '<div class="sub">источник: ISS, выплаты по последним закрытиям реестра</div>'
                  '<table style="width:100%;border-collapse:collapse">'
                  '<tr><th align="left">дата</th><th align="left">тикер</th><th align="left">на акцию</th></tr>'
-                 + (rows or '<tr><td colspan=3 class="sub">нет данных</td></tr>') + '</table></div>')
+                 + (rows or '<tr><td colspan=3 class="sub">ISS не отдаёт дивиденды по публичному '
+                            'эндпоинту (проверено 04.12.2026) — данные не выдумываем</td></tr>')
+                 + '</table></div>')
     return ('<div class="sub">Макро-события (важность высокая и средняя) — виджет TradingView; '
             'данные внешние, требуют интернета.</div>'
             + CALENDAR_WIDGET + div_block)

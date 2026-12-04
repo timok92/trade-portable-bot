@@ -93,6 +93,24 @@ def desktop(browser, base: str) -> None:
     pg.goto(base + "/converter?amount=100&src=USD&dst=RUB", wait_until="load", timeout=60000)
     time.sleep(2)
     check("конвертер: курсы ЦБ", "ЦБ" in pg.inner_text("body"))
+
+    pg.goto(base + "/picks", wait_until="load", timeout=60000)
+    time.sleep(3)
+    picks_text = pg.inner_text("body")
+    check("портфели: три корзины", all(x in picks_text for x in ("Агрессивный рост", "Спокойный", "Ликвидный")))
+    check("портфели: есть строки", "нет данных" not in picks_text)
+
+    pg.goto(base + "/copy", wait_until="load", timeout=60000)
+    time.sleep(2)
+    check("копирование: форма множителя", bool(pg.query_selector('input[name=multiplier]')))
+
+    pg.goto(base + "/bookmarks", wait_until="load", timeout=60000)
+    time.sleep(2)
+    check("закладки: форма добавления", bool(pg.query_selector('input[name=url]')))
+
+    pg.goto(base + "/notifications", wait_until="load", timeout=60000)
+    time.sleep(2)
+    check("уведомления: журнал событий", "событ" in pg.inner_text("body"))
     pg.close()
 
 
