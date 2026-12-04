@@ -11,6 +11,17 @@ def render(symbol: str, price: float | None, stats: dict, equity: float | None) 
     payout = int((stats.get("payout") or 0.85) * 100)
     eq = f"{equity:.0f}" if equity else "—"
     return f"""
+<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-bottom:10px">
+  <label class="sub">инструмент<br>
+    <input id="bsym" list="bsymlist" value="{sym}" style="padding:8px;width:160px">
+    <datalist id="bsymlist">
+      <option value="SBER">      <option value="GAZP">      <option value="LKOH">
+      <option value="MTSS">      <option value="MGNT">      <option value="IMOEX">
+      <option value="BTCUSDT">   <option value="ETHUSDT">   <option value="SOLUSDT">
+    </datalist>
+  </label>
+  <button id="bsymgo" style="padding:9px 14px">Сменить</button>
+</div>
 <div class="sub">инструмент <b>{sym}</b> · цена <b id="tp">{price_txt}</b>
  · <span class="pill">paper: реальные деньги не участвуют, 18+</span></div>
 <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
@@ -78,6 +89,18 @@ def render(symbol: str, price: float | None, stats: dict, equity: float | None) 
   }}
   document.getElementById('bup').onclick=function(){{open('up');}};
   document.getElementById('bdn').onclick=function(){{open('down');}};
+  (function(){{
+    var inp=document.getElementById('bsym'), go=document.getElementById('bsymgo');
+    if(localStorage.getItem('tp_trade_sym')) inp.value=sym;
+    function apply(){{
+      var v=(inp.value||'').trim().toUpperCase();
+      if(!v) return;
+      localStorage.setItem('tp_trade_sym', v);
+      location.href='/trade?symbol='+encodeURIComponent(v);
+    }}
+    go.onclick=apply;
+    inp.addEventListener('keydown', function(e){{ if(e.key==='Enter') apply(); }});
+  }})();
   list();
 }})();
 </script>"""

@@ -13,7 +13,8 @@ TABS = [
     ("popular", "Популярное"), ("stocks", "Акции"), ("crypto", "Крипта"),
     ("currency", "Валюта"), ("futures", "Фьючерсы"), ("indexes", "Индексы"),
 ]
-POPULAR = ("SBER", "GAZP", "LKOH", "MTSS", "IMOEX", "BTCUSDT", "ETHUSDT")
+POPULAR = ("SBER", "GAZP", "LKOH", "MTSS", "MGNT", "IMOEX", "RTSI",
+           "BTCUSDT", "ETHUSDT", "SOLUSDT")
 
 
 def _pct_color(change: float) -> str:

@@ -34,7 +34,7 @@ def cbr_rates(timeout: float = 10.0) -> dict:
             raw = json.loads(r.read() or "{}")
     except Exception:                      # noqa: BLE001 — сеть
         return {}
-    out = {"date": raw.get("Date", "")[:10], "rates": {}}
+    out = {"date": raw.get("Date", "")[:10], "rates": {"RUB": {"value": 1.0, "name": "Российский рубль"}}}
     for code, row in (raw.get("Valute") or {}).items():
         try:
             out["rates"][code] = {"value": float(row["Value"]) / float(row.get("Nominal") or 1),
@@ -111,7 +111,12 @@ def render_converter(rate: dict, amount: float, src: str, dst: str, result: floa
     opts2 = "".join(f'<option value="{c}"{" selected" if c == dst else ""}>{c} — {html.escape(r["name"][:28])}</option>'
                     for c, r in sorted(table.items()))
     res = f"{result:,.4f}".replace(",", " ") if result is not None else "—"
+    quick = " ".join(
+        f'<a class="pill" href="/converter?amount={amount}&src=RUB&dst={c}">RUB → {c}</a>'
+        f'<a class="pill" href="/converter?amount={amount}&src={c}&dst=RUB">{c} → RUB</a>'
+        for c in ("USD", "EUR", "CNY"))
     return (f'<div class="sub">Официальные курсы ЦБ РФ на {html.escape(rate.get("date") or "—")}</div>'
+            f'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">{quick}</div>'
             '<form method="get" action="/converter" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">'
             f'<label class="sub">Сумма<br><input name="amount" type="number" step="0.01" value="{amount}" '
             'style="padding:8px;width:140px"></label>'

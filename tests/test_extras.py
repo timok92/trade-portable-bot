@@ -29,3 +29,19 @@ def test_copy_sync_dedupes_and_applies_multiplier(tmp_path, monkeypatch):
     import json
     saved = json.loads(Path(path).read_text(encoding="utf-8"))
     assert len(saved["copied"]) == 2 and saved["multiplier"] == 2.0
+
+
+def test_news_topics_match_market_titles():
+    from app.data.topics import TOPICS, normalize
+    titles = {
+        "stocks": "Акционеры «Газпрома» получат дивиденды",
+        "fx": "ЦБ поднял официальный курс доллара",
+        "crypto": "Курс биткойна обновил минимум",
+        "macro": "Минфин сократит покупки валюты из-за инфляции",
+    }
+    for topic, title in titles.items():
+        text = normalize(title)
+        assert any(k in text for k in TOPICS[topic]), f"тема {topic} не находит свой заголовок"
+    junk = normalize("Термобумага подорожала, хоккейный «Нефтехимик» выиграл")
+    assert not any(k in junk for k in TOPICS["stocks"]), "«термобумага» не должна попадать в акции"
+    assert not any(k in junk for k in TOPICS["macro"]), "«Нефтехимик» не должен попадать в макро"

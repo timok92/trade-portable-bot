@@ -1087,7 +1087,17 @@ def page_market(tab: str = "popular") -> str:
         rows = crypto.tickers()
     elif tab == "popular":
         rows = [r for r in (moex_row(s) for s in market_view.POPULAR if s in items) if r]
-        rows += crypto.tickers()[:(2 if rows else 5)]
+        rows += crypto.tickers()[:(3 if rows else 5)]
+        # плюс самые активные бумаги дня — чтобы «Популярное» не было куцым
+        movers = [(sym, abs((quotes.get(sym) or {}).get("change") or 0))
+                  for sym, it in items.items()
+                  if it.get("market") == "stock" and quotes.get(sym)
+                  and sym not in {r["symbol"] for r in rows}]
+        movers.sort(key=lambda x: -x[1])
+        for sym, _ in movers[:5]:
+            row = moex_row(sym)
+            if row:
+                rows.append(row)
     elif tab == "indexes":
         rows = [r for r in (moex_row(s) for s, i in items.items() if i.get("market") == "index") if r]
     elif tab == "currency":
@@ -1117,9 +1127,9 @@ def page_market(tab: str = "popular") -> str:
         pairs = [(s, (quotes.get(s) or {}).get("change") or 0)
                  for s, i in items.items() if i.get("market") == "stock" and quotes.get(s)]
         pairs.sort(key=lambda x: -abs(x[1]))
-        rows = [r for r in (moex_row(s) for s, _ in pairs[:24]) if r]
+        rows = [r for r in (moex_row(s) for s, _ in pairs[:30]) if r]
     rows.sort(key=lambda r: -(r.get("change") or 0))
-    body = market_view.render({"rows": rows[:24], "tab": tab})
+    body = market_view.render({"rows": rows[:30], "tab": tab})
     return _shell("Рынок", "/market", body)
 
 
@@ -1576,7 +1586,9 @@ class Handler(BaseHTTPRequestHandler):
                 from datetime import datetime, timedelta, timezone
                 from app.data import news as news_db
                 sym = (qs.get("symbol", [""])[0] or "").upper()
-                q = (qs.get("q", [""])[0] or "").strip().lower()
+                from app.data.topics import TOPICS, normalize
+                q = normalize((qs.get("q", [""])[0] or "").strip())
+                topic = (qs.get("topic", [""])[0] or "").lower()
                 scope = (qs.get("scope", ["asset"])[0] or "asset").lower()
                 hours_raw = (qs.get("hours", ["0"])[0] or "0")
                 hours = int(hours_raw) if hours_raw.isdigit() else 0
@@ -1584,9 +1596,20 @@ class Handler(BaseHTTPRequestHandler):
                 if hours:
                     cut = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
                     rows_all = [r for r in rows_all if str(r.get("ts", "")) >= cut[:19]]
+                if topic and topic in TOPICS:
+                    keys = TOPICS[topic]
+                    # только заголовки + ранжирование по числу попаданий темы
+                    def _hits(row):
+                        title = normalize(str(row.get("title", "")))
+                        return sum(1 for k in keys if k in title)
+                    scored = [(r, _hits(r)) for r in rows_all]
+                    scored = [pair for pair in scored if pair[1] > 0]
+                    scored.sort(key=lambda pair: -pair[1])
+                    rows_all = [r for r, _ in scored]
                 if q:
-                    rows_all = [r for r in rows_all
-                                if q in (str(r.get("title", "")) + " " + str(r.get("body", ""))).lower()]
+                    titled = [r for r in rows_all if q in normalize(str(r.get("title", "")))]
+                    rows_all = titled or [r for r in rows_all
+                                          if q in normalize(str(r.get("body", "")))]
                 if scope == "asset" and sym:
                     from app.data.aliases import words_for
                     item = moex_catalog.find(sym) or {}
@@ -1599,7 +1622,7 @@ class Handler(BaseHTTPRequestHandler):
                     rows_all = titled
                 return self._json([{"ts": r.get("ts", ""), "source": r.get("source", ""),
                                     "title": r.get("title", ""), "url": r.get("url", "")}
-                                   for r in rows_all[:12]])
+                                   for r in rows_all[:8]])
             if path == "/api/asset_ai":
                 from app.data import news as news_db
                 from app.llm import client as brain
@@ -1666,6 +1689,33 @@ class Handler(BaseHTTPRequestHandler):
                                        "sources": [h.get("title", "") for h in hits]})
                 except Exception as exc:      # noqa: BLE001
                     return self._json({"ok": False, "reason": type(exc).__name__})
+            if path == "/api/ask":
+                q = (qs.get("q", [""])[0] or "").strip()
+                sym = (qs.get("symbol", [""])[0] or "").upper()
+                if not q:
+                    return self._json({"ok": False, "reason": "пустой вопрос"})
+                from app.data import aliases, moex_catalog, news as news_db
+                item = moex_catalog.find(sym) or {}
+                words = aliases.words_for(sym, item.get("name") or "")
+                hits = [r for r in news_db.latest(1000)
+                        if any(w in str(r.get("title", "")).lower() for w in words)][:5]
+                try:
+                    from app.llm import client as brain
+                    ctx_titles = "; ".join(h.get("title", "") for h in hits[:5]) or "новостей нет"
+                    prompt = "".join([
+                        "Вопрос: ", str(q), chr(10),
+                        "Актив: ", str(item.get("name") or sym or "—"), chr(10),
+                        "Свежие новости: ", ctx_titles, chr(10),
+                        "Ответь по фактам из новостей, коротко (до 120 слов). "
+                        "Если данных нет — так и скажи.",
+                    ])
+                    res = brain.ask(prompt, hits, _load_state() or {}, max_tokens=420)
+                    return self._json({"ok": True, "text": res["text"],
+                                       "tok_s": res.get("tok_s"),
+                                       "sources": [h.get("title", "") for h in hits]})
+                except Exception as exc:            # noqa: BLE001 — мозг не поднят
+                    return self._json({"ok": False,
+                                       "reason": f"мозг недоступен: {type(exc).__name__}"})
             if path == "/api/advice":
                 # Совет по активу: правило по вероятности + разбор локального ИИ.
                 # Правило и модель показываются раздельно — это не «единая истина».
