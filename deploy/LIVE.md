@@ -1,4 +1,4 @@
-# Бот 24/7 — где живёт и как проверять (проверено 03.12.2026)
+# Бот 24/7 — где живёт и как проверять (проверено 05.12.2026)
 
 ## Факты
 - Адрес: `https://trade-portable-bot.onrender.com` — `/health` → `{"ok": true, "mode": "webhook"}` (200).
@@ -26,3 +26,13 @@ Render бесплатен и уже отдаёт 200, поэтому бот за
 ## Как переставить webhook
 `python tools/bot_webhook.py --set-webhook https://trade-portable-bot.onrender.com/tg/hook`
 (ставит и `secret_token`).
+
+
+## Переезд 05.12.2026: Vercel (основной) + Render (резерв)
+- Основной адрес: `https://trade-portable-bot-s4n9.vercel.app/api/index`
+  (Python-функция `serverless/api/index.py`, тот же код бота, без второй копии логики).
+- Почему Vercel: Render free засыпает, а Vercel Hobby не спит; деплой из GitHub, без карты.
+- Особенность: `/var/task` только для чтения — функция при старте копирует себя в `/tmp`
+  и работает оттуда (иначе падало на `keys/`, `data/`).
+- Секрет webhook — заголовок `X-Telegram-Bot-Api-Secret-Token` (sha256 от токена бота).
+- Render остаётся резервом: `https://trade-portable-bot.onrender.com/health`.

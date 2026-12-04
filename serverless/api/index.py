@@ -57,10 +57,8 @@ class handler(BaseHTTPRequestHandler):          # noqa: N801 — требует 
             update = {}
         try:
             code, state = reply(update)
-        except Exception as exc:                 # noqa: BLE001 — показываем причину в ответе
-            import traceback
-            return self._send({"ok": False, "error": f"{type(exc).__name__}: {exc}",
-                               "tb": traceback.format_exc()[-900:]}, 500)
+        except Exception as exc:                 # noqa: BLE001 — причину видно в логах функции
+            return self._send({"ok": False, "error": type(exc).__name__}, 500)
         self._send({"ok": code == 200, "state": state}, code)
 
     def _send(self, data: dict, code: int = 200) -> None:
