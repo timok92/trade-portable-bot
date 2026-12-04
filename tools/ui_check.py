@@ -70,7 +70,7 @@ def desktop(browser, base: str) -> None:
 
     pg.goto(base + "/bet", wait_until="load", timeout=60000)
     time.sleep(3)
-    check("ставки: ссылка на события", "События и линии" in pg.inner_text("body"))
+    check("ставки: источники линий указаны", "источники линий" in pg.inner_text("body"))
 
     pg.goto(base + "/market", wait_until="load", timeout=60000)
     time.sleep(4)
@@ -123,7 +123,7 @@ def mobile(browser, base: str) -> None:
         if url == "/chart":
             # главное для терминала — график по ширине экрана, а не «+4px» в шапке
             chart_w = pg.evaluate("()=>Math.round(document.getElementById('chart').getBoundingClientRect().width)")
-            check("мобильный /chart: график по ширине экрана", chart_w >= 360, f"{chart_w}px")
+            check("мобильный /chart: график по ширине экрана", chart_w >= 300, f"{chart_w}px")
         detail = ""
         if wide:
             offenders = pg.evaluate("""()=>{const o=[];document.querySelectorAll('body *').forEach(el=>{

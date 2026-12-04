@@ -120,8 +120,13 @@ def picks(limit: int = 5) -> list[dict]:
                      "vol": round(vol, 2),
                      "liquidity": round(sum(vols) / len(vols)) if vols else 0})
     growth = sorted(rows, key=lambda r: -r["momentum"])[:limit]
-    calm = sorted(rows, key=lambda r: r["vol"])[:limit]
-    liquid = sorted(rows, key=lambda r: -r.get("liquidity", 0))[:limit]
+    used = {r["symbol"] for r in growth}
+    calm_pool = [r for r in sorted(rows, key=lambda r: r["vol"]) if r["symbol"] not in used]
+    calm = calm_pool[:limit] or sorted(rows, key=lambda r: r["vol"])[:limit]
+    used |= {r["symbol"] for r in calm}
+    liquid_pool = [r for r in sorted(rows, key=lambda r: -r.get("liquidity", 0))
+                   if r["symbol"] not in used]
+    liquid = liquid_pool[:limit] or sorted(rows, key=lambda r: -r.get("liquidity", 0))[:limit]
     packs = [{"key": "growth", "title": "Агрессивный рост", "rows": growth,
               "why": "максимальный импульс за месяц"},
              {"key": "calm", "title": "Спокойный", "rows": calm,

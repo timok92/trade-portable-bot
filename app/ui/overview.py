@@ -147,7 +147,12 @@ def render(ctx: dict) -> str:
            + ".layout>nav.sidebar{position:static !important;width:212px !important;"
              "height:auto !important;top:auto !important;bottom:auto !important}"
              "#sideChk:checked ~ nav.sidebar{display:none !important}"
+             ".layout>main{padding:38px 38px 46px !important;max-width:1240px}"
+             ".layout nav.sidebar{width:246px}"
+             "body{font-size:17.5px}"
+             ".kpi .value{font-size:30px}"
              "@media (max-width:640px){.layout>nav.sidebar{display:none !important}"
+             ".layout>main{padding:20px 16px 24px !important}"
              ".layout>main{padding:12px}}")
     return f"""<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -163,12 +168,7 @@ def render(ctx: dict) -> str:
 </div>
 <div class="layout">
 {_SIDEBAR_TOGGLE}
-<nav class="sidebar" id="side"><div class="group">Обзор</div>{sidebar_html('/')}
-  <div class="group">Сессия</div>
-  <form method="post" action="/logout" style="margin:0">
-    <button class="item" style="width:100%;text-align:left;background:none;border:none;
-      color:var(--red);cursor:pointer;padding:6px 14px">Выйти</button></form>
-</nav>
+<nav class="sidebar" id="side">{sidebar_html('/')}</nav>
 <main>
   <h1>Обзор</h1>
   <div class="subtitle">версия <b>{html.escape(str(ctx.get("version")))}</b> · режим <b>paper</b> ·

@@ -91,9 +91,13 @@ CSS = """
 :root{--bg:oklch(17.5% 0 0);--panel:oklch(23.5% 0 0);--panel2:oklch(27% 0 0);
 --text:oklch(93% 0 0);--muted:oklch(68% 0 0);--line:oklch(32% 0 0);
 --green:oklch(71% .19 148);--red:oklch(63% .24 31);--accent:oklch(55% .24 264);--gold:oklch(78% .15 85)}
-body{margin:0;background:var(--bg);color:var(--text);font:17px/1.6 system-ui,sans-serif}
+body{margin:0;background:var(--bg);color:var(--text);font:17.5px/1.65 system-ui,sans-serif;
+padding:0 38px 38px}
 td,th,.v,.k,.num{font-variant-numeric:tabular-nums}
-main{max-width:1100px;margin:0 auto;padding:32px 26px}
+main{max-width:1240px;margin:0 auto;padding:38px 38px 46px}
+table{font-size:15.5px}
+h1{font-size:26px}
+.card{padding:18px}
 h1{font-size:28px;font-weight:650;letter-spacing:-.01em;margin:0 0 8px}
 h2{font-size:22px}
 h3{font-size:19px;margin:18px 0 8px}
@@ -135,6 +139,9 @@ padding:8px 10px;font-size:12px;line-height:1.4;max-width:320px;z-index:60;color
   body{padding-bottom:56px}
 }
 @media (max-width: 640px){
+  body{padding:0 16px 24px}
+  main{padding:20px 0 24px !important}
+  .content{padding:20px 16px 24px !important}
   .grid{grid-template-columns:1fr !important}
   main table, .content table{font-size:15px;display:block;max-width:100%;overflow-x:auto}
   .card, .mcard{min-width:0}
@@ -647,6 +654,8 @@ def page_chart(ticker: str = "", tf: str = "") -> str:
     try:
         text = asset.read_text(encoding="utf-8")
         text = text.replace("<!--SYMBOLS-->", _symbol_options())
+        from app.ui.assets import sidebar_items as _sidebar_items
+        text = text.replace("<!--SIDEBAR-->", _sidebar_items("/chart"))
         if ticker:
             import re as _re
             text = _re.sub(r'let SYM="[^"]*"', f'let SYM="{ticker.upper()}"', text, count=1)

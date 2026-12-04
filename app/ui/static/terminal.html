@@ -53,7 +53,6 @@
   /* нижние панели больше не скрывают информацию: высота по содержимому */
   #lowpanels{flex:0 0 auto; overflow:visible; max-height:none; padding-right:0}
   #chart{position:absolute; inset:0;}
-  #indPanel{height:110px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:center; color:var(--muted); background:var(--panel);}
   /* ==== 4. WATCHLIST ==== */
   #right{width:200px; background:var(--panel); border-left:1px solid var(--border); display:flex; flex-direction:column;}
   .wtitle{padding:6px 8px; border-bottom:1px solid var(--border); color:var(--muted); font-size:12px;}
@@ -124,9 +123,9 @@
   #cheat .box h3{margin-bottom:8px;}
   #cheat .box b{color:var(--accent);}
 
-.layout-scalp #right{max-height:calc(100vh - 150px);overflow:auto;display:none}
+.layout-scalp #right{display:none}
 .layout-scalp #domWrap{width:100%}
-.layout-analyze #indPanel{height:180px}
+.layout-analyze
 .modal{position:fixed;inset:0;background:rgba(5,8,12,.7);display:none;align-items:center;
   justify-content:center;z-index:50}
 .modal.on{display:flex}
@@ -136,7 +135,7 @@
 .modal label{display:flex;gap:8px;align-items:center;padding:6px 0;font-size:13px}
 /* --- адаптация под узкий экран: меню прячем, правая панель уходит вниз --- */
 @media (max-width: 900px){
-  html,body{padding-left:0 !important;overflow-x:hidden;max-width:100vw}
+  html,body{padding:0 16px 24px !important;overflow-x:hidden;max-width:100vw}
   #tpSide{display:none}
   #header{flex-wrap:wrap;gap:4px;padding:4px 6px;overflow-x:auto;max-width:100vw}
   #main{flex-direction:column}
@@ -163,19 +162,23 @@
 </head>
 <body>
 <style>
-#tpSide{position:fixed;left:0;top:0;bottom:0;width:190px;overflow:auto;background:#11161d;
+#tpSide{position:fixed;left:0;top:0;bottom:0;width:246px;overflow:auto;background:#11161d;
  border-right:1px solid var(--border);padding:40px 0 12px;z-index:60}
-#tpSide a{display:block;padding:5px 12px;color:var(--txt);text-decoration:none;font-size:13px}
+#tpSide a{display:block;padding:7px 16px;color:var(--txt);text-decoration:none;font-size:14px}
 #tpSide a:hover{background:#1c2129}#tpSide a.on{background:#1c2129;font-weight:600}
-body{padding-left:190px}
-body:has(#tpSideChk:checked){padding-left:0}
+#tpSide .navgroup{margin-bottom:4px}
+#tpSide .navlabel{display:block;padding:10px 16px 4px;font-size:10.5px;letter-spacing:.05em;color:var(--muted);text-transform:uppercase}
+body{padding-left:246px; padding-right:38px; padding-bottom:38px}
+body:has(#tpSideChk:checked){padding-left:38px}
 #tpSideChk:checked ~ #tpSide{display:none}
 #tpSideToggle{position:fixed;top:6px;left:8px;z-index:70;background:#1c2129;
  border:1px solid var(--border);color:var(--txt);border-radius:6px;padding:2px 8px;cursor:pointer}
 </style>
 <input type="checkbox" id="tpSideChk" hidden>
 <label id="tpSideToggle" for="tpSideChk" title="Свернуть/развернуть меню">☰</label>
-<nav id="tpSide"><a href='/'>Обзор</a><a href='/chart' class="on">Терминал</a><a href='/dom'>Стакан/лента</a><a href='/drift'>Дрейф</a><a href='/risk'>Риск</a><a href='/ai'>AI</a><a href='/positions'>Позиции</a><a href='/journal'>Журнал</a><a href='/backtest'>Бэктест</a><a href='/protections'>Защиты</a><a href='/events'>События</a><a href='/bet'>Ставки и линия</a><a href='/learn'>Обучение</a><a href='/calib'>Калибровка</a><a href='/settings'>Настройки</a><a href='/control'>Состояние</a></nav>
+<nav id="tpSide">
+  <!--SIDEBAR-->
+</nav>
 
 <div id="header">
   <input id="symSearch" list="symList" placeholder="Поиск: тикер или название (Ctrl+K)"
@@ -253,7 +256,6 @@ body:has(#tpSideChk:checked){padding-left:0}
    </div>
    <div id="assetNewsBody" style="margin-top:6px">загрузка…</div>
  </div>
-  <div id="indPanel" data-tip="Панель индикаторов: RSI/MACD/объём — сворачиваемые окна под графиком">Панель индикаторов (свернуть/развернуть)</div>
     </div>
   </div>
 
