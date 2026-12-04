@@ -58,7 +58,7 @@ def setup(base_css: str, error: str = "") -> str:
     return shell("Первый запуск", body, base_css)
 
 
-def login(base_css: str, error: str = "", locked: bool = False) -> str:
+def login(base_css: str, error: str = "", locked: bool = False, show_code: bool = False) -> str:
     if locked:
         body = ("<div class='err'>Доступ заблокирован: 7 неверных попыток.</div>"
                 "<div class='sub'>Снять блокировку можно только с этого ПК — кнопкой сброса "
@@ -67,8 +67,9 @@ def login(base_css: str, error: str = "", locked: bool = False) -> str:
                 "</form>")
         return shell("Вход", body, base_css)
     err = f"<div class='err'>{html.escape(error)}</div>" if error else ""
+    code_field = pw_field("Код 2FA (6 цифр)", "code") if show_code else ""
     body = (f"{err}<div class='sub'>Вход администратора. Пароль не отправляется никуда.</div>"
-            f"<form method='post' action='/login'>{pw_field('Пароль', 'password')}"
+            f"<form method='post' action='/login'>{pw_field('Пароль', 'password')}{code_field}"
             f"<button>Войти</button></form>"
             f"<form method='post' action='/reset' style='margin-top:10px'>"
             f"<button style='background:none;border:1px solid oklch(35% .01 250);color:inherit;"

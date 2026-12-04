@@ -71,6 +71,28 @@ def desktop(browser, base: str) -> None:
     pg.goto(base + "/bet", wait_until="load", timeout=60000)
     time.sleep(3)
     check("ставки: ссылка на события", "События и линии" in pg.inner_text("body"))
+
+    pg.goto(base + "/market", wait_until="load", timeout=60000)
+    time.sleep(4)
+    cards = pg.evaluate("()=>document.querySelectorAll('.mcard').length")
+    check("рынок: карточки есть", cards >= 3, f"{cards}")
+    painted = pg.evaluate("""()=>{let n=0;document.querySelectorAll('canvas.mspark').forEach(c=>{
+      const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+      for(let i=3;i<d.length;i+=4){if(d[i]>8){n++;break;}}});return n;}""")
+    check("рынок: спарклайны нарисованы", painted >= 2, f"{painted}")
+
+    pg.goto(base + "/trade?symbol=SBER", wait_until="load", timeout=60000)
+    time.sleep(3)
+    check("торговля: две кнопки", bool(pg.query_selector("#bup")) and bool(pg.query_selector("#bdn")))
+    check("торговля: пометка paper", "paper" in pg.inner_text("body"))
+
+    pg.goto(base + "/calendar", wait_until="load", timeout=60000)
+    time.sleep(3)
+    check("календарь: дивиденды MOEX", "Дивиденды MOEX" in pg.inner_text("body"))
+
+    pg.goto(base + "/converter?amount=100&src=USD&dst=RUB", wait_until="load", timeout=60000)
+    time.sleep(2)
+    check("конвертер: курсы ЦБ", "ЦБ" in pg.inner_text("body"))
     pg.close()
 
 

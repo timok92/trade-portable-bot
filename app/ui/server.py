@@ -985,8 +985,11 @@ def page_setup(error: str = "") -> str:
     return authviews.setup(CSS, error)
 
 
+PENDING_TOTP: dict[str, str] = {}
+
+
 def page_login(error: str = "", locked: bool = False) -> str:
-    return authviews.login(CSS, error, locked)
+    return authviews.login(CSS, error, locked, show_code=bool(GUARD.totp_secret()))
 
 
 def page_password(message: str = "") -> str:
@@ -1085,6 +1088,29 @@ def page_market(tab: str = "popular") -> str:
     rows.sort(key=lambda r: -(r.get("change") or 0))
     body = market_view.render({"rows": rows[:24], "tab": tab})
     return _shell("Рынок", "/market", body)
+
+
+def page_calendar() -> str:
+    from app.ui import tools_pages
+    return _shell("Календарь", "/calendar", tools_pages.render_calendar(tools_pages.dividends()))
+
+
+def page_converter(amount: float = 100.0, src: str = "USD", dst: str = "RUB") -> str:
+    from app.ui import tools_pages
+    rates = tools_pages.cbr_rates()
+    result = tools_pages.convert(amount, src, dst, rates)
+    return _shell("Конвертер", "/converter",
+                  tools_pages.render_converter(rates, amount, src, dst, result))
+
+
+def page_trade(symbol: str = "") -> str:
+    """Быстрая paper-торговля «вверх/вниз» со сроком."""
+    from app.core import binary_paper as bp
+    from app.ui import trade_page
+    sym = (symbol or "SBER").strip().upper()
+    equity = (_load_state() or {}).get("equity")
+    body = trade_page.render(sym, bp.price(sym), bp.stats(), equity)
+    return _shell(f"Торговля {sym}", "/trade", body)
 
 
 def page_asset(symbol: str = "") -> str:
@@ -1223,7 +1249,7 @@ def page_bet(message: str = "") -> str:
 
 
 SETTINGS_TABS = [("charts", "Графики"), ("trade", "Торговля"),
-                 ("notify", "Уведомления"), ("ai", "AI")]
+                 ("security", "Безопасность"), ("notify", "Уведомления"), ("ai", "AI")]
 
 
 def page_screener(market: str = "", order: str = "change",
@@ -1332,6 +1358,21 @@ def page_settings(tab: str = "charts", saved: str = "") -> str:
                  '<button style="padding:9px 18px">Сохранить капитал</button></form>'
                  f'<div class="sub">состояние: {"подключён" if real.get("connected") else "не подключён"} · '
                  'бот меняет это же значение командой /real &lt;сумма&gt;</div>')
+    elif tab == "security":
+        secret = GUARD.totp_secret()
+        state = "включена" if secret else "выключена"
+        body += (f'<h3 style="margin-top:8px">Двухфакторный вход</h3>'
+                 f'<div class="sub">Сейчас: <b>{state}</b>. Код считается локально '
+                 '(TOTP, 6 цифр, 30 с), интернет не нужен.</div>')
+        if secret:
+            body += ('<form method="post" action="/2fa/disable" style="margin-top:10px">'
+                     '<label class="sub">Код из приложения<br>'
+                     '<input name="code" inputmode="numeric" style="padding:8px;width:140px"></label> '
+                     '<button style="padding:9px 16px">Отключить 2FA</button></form>')
+        else:
+            body += ('<form method="post" action="/2fa/start" style="margin-top:10px">'
+                     '<button style="padding:9px 16px">Включить 2FA</button></form>')
+        body += ('<div class="sub" style="margin-top:12px">2FA добавляется к входу в панель.</div>')
     elif tab == "notify":
         body += ('<div class="sub">Алерты графика живут в терминале (localStorage). '
                  'Телеграм-уведомления шлёт бот — токен и получатель в keys/keys.env.</div>')
@@ -1659,10 +1700,32 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/terminal":
             return _redirect(self, "/chart")
+        if path == "/calendar":
+            self._send_html(page_calendar().encode())
+            return
+        if path == "/converter":
+            params = parse_qs(urlparse(self.path).query)
+            try:
+                amount = float(params.get("amount", ["100"])[0] or 100)
+            except ValueError:
+                amount = 100.0
+            self._send_html(page_converter(amount,
+                                           (params.get("src", ["USD"])[0] or "USD").upper(),
+                                           (params.get("dst", ["RUB"])[0] or "RUB").upper()).encode())
+            return
+        if path == "/trade":
+            params = parse_qs(urlparse(self.path).query)
+            self._send_html(page_trade(params.get("symbol", [""])[0]).encode())
+            return
         if path == "/market":
             params = parse_qs(urlparse(self.path).query)
             self._send_html(page_market(params.get("tab", ["popular"])[0]).encode())
             return
+        if path == "/api/binary/list" and _authed(self):
+            from app.core import binary_paper as bp
+            sym = (qs.get("symbol", [""])[0] or "SBER").upper()
+            return self._json({"trades": bp.list_trades(20), "price": bp.price(sym),
+                               "stats": bp.stats()})
         if path == "/api/sparks" and _authed(self):
             syms = [x.strip().upper() for x in (qs.get("symbols", [""])[0] or "").split(",") if x.strip()]
             from concurrent.futures import ThreadPoolExecutor
@@ -1728,7 +1791,6 @@ class Handler(BaseHTTPRequestHandler):
                     ui_state.add_intent({"symbol": order["ticker"], "side": data.get("side", "buy"),
                                          "price": price, "qty": qty, "stop": stop, "target": target})
                 return self._json(verdict)
-            if path == "/api/cancel_all":
                 return self._json({"cleared": ui_state.clear_intents()})
             return self._json({"ok": False, "error": "неизвестный api"})
         if path == "/line/remove":
@@ -1859,6 +1921,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._html(page_login(locked=True))
             res = GUARD.check(form.get("password", ""))
             if res["action"] == "ok":
+                from app.core import totp
+                secret = GUARD.totp_secret()
+                if secret and not totp.verify(secret, form.get("code", "")):
+                    return self._html(page_login("Пароль верный, но нужен код 2FA."))
                 token = _new_session()
                 return _redirect(self, "/", f"tp_sid={token}; Path=/; HttpOnly; SameSite=Strict")
             if res["action"] in ("block", "wipe"):
@@ -1951,6 +2017,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(verdict)
             if path == "/api/cancel_all":
                 return self._json({"cleared": ui_state.clear_intents()})
+            if path == "/api/binary/open":
+                from app.core import binary_paper as bp
+                res = bp.open_trade(str(data.get("symbol", "SBER")),
+                                    str(data.get("side", "up")),
+                                    float(data.get("amount") or 0),
+                                    int(data.get("secs") or 60))
+                return self._json(res)
             return self._json({"ok": False, "error": "неизвестный api"})
         if path == "/line/remove":
             ui_state.remove_line(form.get("symbol", ""), float(form.get("price", "0") or 0))
@@ -1979,6 +2052,38 @@ class Handler(BaseHTTPRequestHandler):
                 accounts.save({"real": real})
             ui_state.save(data)
             return _redirect(self, "/settings?tab=" + form.get("tab", "charts") + "&saved=сохранено")
+        if path == "/2fa/start":
+            from app.core import totp
+            secret = totp.new_secret()
+            sid = _cookies(self).get("tp_sid", "")
+            PENDING_TOTP[sid] = secret
+            body = ('<div class="card"><div class="k">Включение 2FA</div>'
+                    '<div class="sub">1) Добавьте секрет в приложение-аутентификатор.</div>'
+                    f'<div style="font-family:monospace;font-size:15px;margin:8px 0">{secret}</div>'
+                    f'<div class="sub" style="word-break:break-all">{totp.provisioning_uri(secret)}</div>'
+                    '<div class="sub">2) Введите текущий код, чтобы подтвердить.</div>'
+                    '<form method="post" action="/2fa/confirm" style="margin-top:8px">'
+                    '<input name="code" inputmode="numeric" style="padding:8px;width:140px"> '
+                    '<button style="padding:9px 16px">Подтвердить</button></form></div>')
+            return self._html(_shell("2FA", "/settings", body))
+        if path == "/2fa/confirm":
+            from app.core import totp
+            sid = _cookies(self).get("tp_sid", "")
+            secret = PENDING_TOTP.get(sid, "")
+            if secret and totp.verify(secret, form.get("code", "")):
+                GUARD.set_totp(secret)
+                PENDING_TOTP.pop(sid, None)
+                return _redirect(self, "/settings?tab=security&saved=2FA включена")
+            return self._html(_shell("2FA", "/settings",
+                                     '<div class="empty">Код не подошёл.</div>'))
+        if path == "/2fa/disable":
+            from app.core import totp
+            secret = GUARD.totp_secret()
+            if secret and totp.verify(secret, form.get("code", "")):
+                GUARD.clear_totp()
+                return _redirect(self, "/settings?tab=security&saved=2FA отключена")
+            return self._html(_shell("2FA", "/settings",
+                                     '<div class="empty">Код не подошёл — 2FA не отключена.</div>'))
         if path == "/password":
             current, new, repeat = (form.get("current", ""), form.get("password", ""),
                                     form.get("repeat", ""))

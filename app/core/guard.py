@@ -38,6 +38,19 @@ class Guard:
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         self.state_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
+    def totp_secret(self) -> str:
+        return str(self._load().get("totp") or "")
+
+    def set_totp(self, secret: str) -> None:
+        state = self._load()
+        state["totp"] = secret
+        self._save(state)
+
+    def clear_totp(self) -> None:
+        state = self._load()
+        state.pop("totp", None)
+        self._save(state)
+
     def has_password(self) -> bool:
         return bool(self._load().get("hash"))
 
