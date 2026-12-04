@@ -27,13 +27,28 @@ def _fmt(value: float | None, digits: int = 2) -> str:
     return text
 
 
+FLAGS = {"USD": "🇺🇸", "EUR": "🇪🇺", "CNY": "🇨🇳", "GBP": "🇬🇧", "JPY": "🇯🇵",
+         "RUB": "🇷🇺", "CHF": "🇨🇭", "TRY": "🇹🇷", "KZT": "🇰🇿", "BYN": "🇧🇾"}
+
+
+def _icon(row: dict) -> str:
+    """Флаг для валютных пар, буква — для остальных (внешние логотипы не тянем)."""
+    sym = str(row.get("symbol", "")).upper()
+    if str(row.get("market")) == "currency" or sym.endswith("RUB_TOM"):
+        for code, flag in FLAGS.items():
+            if sym.startswith(code):
+                return flag
+        return FLAGS["RUB"]
+    return sym[:1] or "?"
+
+
 def _card(row: dict) -> str:
     sym = html.escape(row.get("symbol", ""))
     name = html.escape(row.get("name", ""))
     price = _fmt(row.get("price"))
     change = float(row.get("change") or 0)
     color = _pct_color(change)
-    letter = html.escape((row.get("symbol") or "?")[:1])
+    letter = html.escape(_icon(row))
     return (
         f'<div class="mcard" data-symbol="{sym}">'
         f'<a class="mleft" href="/chart?t={sym}">'

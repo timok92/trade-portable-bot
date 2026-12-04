@@ -1075,8 +1075,25 @@ def page_market(tab: str = "popular") -> str:
     elif tab == "indexes":
         rows = [r for r in (moex_row(s) for s, i in items.items() if i.get("market") == "index") if r]
     elif tab == "currency":
-        wanted = ("USDRUB_TOM", "EURRUB_TOM", "CNYRUB_TOM", "GBPRUB_TOM", "JPYRUB_TOM")
-        rows = [r for r in (moex_row(s) for s in wanted) if r]
+        # У MOEX разные коды на одну пару (USD000UTSTOM, CNYRUB_TOM, EURRUBF...).
+        # Берём по одному живому инструменту на валюту; чего нет — честно не показываем.
+        prefixes = ("USD", "EUR", "CNY", "GBP", "JPY")
+        used = set()
+        for pref in prefixes:
+            for sym in quotes:
+                if not sym.startswith(pref) or sym in used:
+                    continue
+                item = items.get(sym) or {}
+                if item.get("market") not in ("currency", "futures", None):
+                    continue
+                q = quotes.get(sym) or {}
+                if not q.get("price"):
+                    continue
+                rows.append({"symbol": sym, "name": item.get("name") or f"{pref}/RUB",
+                             "price": q["price"], "change": q.get("change") or 0.0,
+                             "market": "currency"})
+                used.add(sym)
+                break
     elif tab == "futures":
         syms = [s for s, i in items.items() if i.get("market") == "futures"][:20]
         rows = [r for r in (moex_row(s) for s in syms) if r]
