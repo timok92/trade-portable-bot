@@ -50,6 +50,29 @@ def path_ok(path: str, headers) -> bool:
 
 
 STARTED = time.time()
+_HEALTH_CACHE: dict = {"ts": 0.0, "data": {}}
+_HEALTH_TTL = 60.0
+_REFRESHING = {"on": False}
+
+
+def _refresh_health() -> None:
+    """Тяжёлые проверки — в фоне, чтобы /health отвечал мгновенно (таймаут Render 5 с)."""
+    _REFRESHING["on"] = True
+    try:
+        _HEALTH_CACHE["data"] = check_alerts()
+        _HEALTH_CACHE["ts"] = time.time()
+    except Exception:                       # noqa: BLE001 — не роняем health из-за сети
+        pass
+    finally:
+        _REFRESHING["on"] = False
+
+
+def cached_alerts() -> dict:
+    fresh = time.time() - _HEALTH_CACHE["ts"] < _HEALTH_TTL
+    if not fresh and not _REFRESHING["on"]:
+        import threading
+        threading.Thread(target=_refresh_health, daemon=True).start()
+    return _HEALTH_CACHE["data"] or {"total": 0, "fired": 0, "quotes": 0, "error": "обновляется"}
 STATS = {"requests": 0, "errors": 0, "total_ms": 0.0}
 
 
@@ -205,9 +228,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):                                   # noqa: N802
         if self.path.startswith("/health"):
-            info = check_alerts()
+            info = check_alerts() if "full" in self.path else cached_alerts()
             payload = health_payload()
-            payload.update({"alerts_fired": info["fired"], "alerts": info})
+            payload.update({"alerts_fired": info.get("fired", 0), "alerts": info})
             return self._send(200, json.dumps(payload))
         self._send(404, "{}")
 
