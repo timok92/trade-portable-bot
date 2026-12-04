@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import sys
+import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -46,6 +47,25 @@ def path_ok(path: str, headers) -> bool:
     if path.rstrip("/") in ("/tg", "/tg/hook"):
         return (headers.get("X-Telegram-Bot-Api-Secret-Token") or "") == tg_secret()
     return False
+
+
+STARTED = time.time()
+STATS = {"requests": 0, "errors": 0, "total_ms": 0.0}
+
+
+def note(begin: float, ok: bool) -> None:
+    """Метрики без внешних сервисов: по ним видно и скорость, и ошибки."""
+    STATS["requests"] += 1
+    STATS["total_ms"] += (time.time() - begin) * 1000
+    if not ok:
+        STATS["errors"] += 1
+
+
+def health_payload() -> dict:
+    avg = (STATS["total_ms"] / STATS["requests"]) if STATS["requests"] else 0.0
+    return {"ok": True, "mode": "webhook", "uptime_s": int(time.time() - STARTED),
+            "requests": STATS["requests"], "errors": STATS["errors"],
+            "avg_ms": round(avg, 1)}
 
 
 def check_alerts() -> dict:
@@ -143,6 +163,7 @@ def reply(update: dict) -> tuple[int, str]:
     allowed = bot_env.allowed_ids()
     if allowed and chat not in allowed:
         return 200, "ignored"
+    begin = time.time()
     result = handle(update) or "нет ответа"
     markup = None
     if isinstance(result, dict):
@@ -158,9 +179,17 @@ def reply(update: dict) -> tuple[int, str]:
         body = json.dumps(payload).encode()
         req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage",
                                      data=body, headers={"Content-Type": "application/json"})
-        try:
-            urllib.request.urlopen(req, timeout=15).read()
-        except Exception:
+        last = None
+        for attempt in (1, 2):
+            try:
+                urllib.request.urlopen(req, timeout=15).read()
+                last = None
+                break
+            except Exception as exc:               # noqa: BLE001 — сеть Telegram
+                last = exc
+                time.sleep(0.4 * attempt)
+        if last is not None:
+            note(begin, False)
             return 500, "telegram error"
     return 200, "ok"
 
@@ -177,9 +206,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):                                   # noqa: N802
         if self.path.startswith("/health"):
             info = check_alerts()
-            return self._send(200, json.dumps({"ok": True, "mode": "webhook",
-                                               "alerts_fired": info["fired"],
-                                               "alerts": info}))
+            payload = health_payload()
+            payload.update({"alerts_fired": info["fired"], "alerts": info})
+            return self._send(200, json.dumps(payload))
         self._send(404, "{}")
 
     def do_POST(self):                                  # noqa: N802
@@ -191,7 +220,9 @@ class Handler(BaseHTTPRequestHandler):
             update = json.loads(raw)
         except json.JSONDecodeError:
             return self._send(200, json.dumps({"ok": False}))
+        begin = time.time()
         code, state = reply(update)
+        note(begin, code == 200)
         self._send(code, json.dumps({"ok": code == 200, "state": state}))
 
     def log_message(self, *args):
