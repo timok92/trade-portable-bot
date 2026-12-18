@@ -45,3 +45,16 @@ def test_news_topics_match_market_titles():
     junk = normalize("Термобумага подорожала, хоккейный «Нефтехимик» выиграл")
     assert not any(k in junk for k in TOPICS["stocks"]), "«термобумага» не должна попадать в акции"
     assert not any(k in junk for k in TOPICS["macro"]), "«Нефтехимик» не должен попадать в макро"
+
+
+def test_tinvest_token_loader_priority(tmp_path, monkeypatch):
+    """Токен: окружение → keys/tinvest.env проекта → глобальное хранилище."""
+    from app.data import tinvest
+    monkeypatch.delenv("TINVEST_TOKEN", raising=False)
+    proj = tmp_path / "keys" / "tinvest.env"
+    proj.parent.mkdir(parents=True)
+    proj.write_text("TINVEST_TOKEN=t.file_token\n", encoding="utf-8")
+    monkeypatch.setattr(tinvest, "KEYS_PROJ", proj)
+    assert tinvest.token() == "t.file_token"
+    monkeypatch.setenv("TINVEST_TOKEN", "t.env_token")
+    assert tinvest.token() == "t.env_token", "переменная окружения приоритетнее файла"

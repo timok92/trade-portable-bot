@@ -383,10 +383,38 @@ def _table(rows, cols):
     return f"<table><tr>{head}</tr>{body}</table>"
 
 
+def _tinvest_block() -> str:
+    """Реальный портфель из Т-Инвестиций (read-only). Пусто = счёт пуст, это факт."""
+    from app.data import tinvest
+    summ = tinvest.summary()
+    if "error" in summ:
+        return (f'<div class="card" style="margin-top:14px"><div class="k">Реальный портфель '
+                f'(Т-Инвестиции)</div><div class="sub">{html.escape(str(summ["error"]))}</div></div>')
+    rows = "".join(
+        f'<tr><td style="padding:4px 8px">{html.escape(str(p["ticker"]))}</td>'
+        f'<td style="padding:4px 8px">{html.escape(str(p["name"]))}</td>'
+        f'<td align="right" style="padding:4px 8px">{p["qty"]}</td>'
+        f'<td align="right" style="padding:4px 8px">{p["price"]}</td></tr>' for p in summ["positions"])
+    total_html = (f'<div style="font-size:22px;font-weight:700;margin-top:6px">'
+                  f'{summ.get("total_rub", 0)} ₽</div>' if summ.get("total_rub") else "")
+    positions_html = ('<table style="width:100%;border-collapse:collapse;margin-top:8px">'
+                      '<tr><th align="left">тикер</th><th align="left">название</th>'
+                      '<th align="right">кол-во</th><th align="right">цена</th></tr>'
+                      + (rows or '<tr><td colspan=4 class="sub">позиций нет — счёт пуст</td></tr>')
+                      + '</table>') if summ.get("positions") else         '<div class="sub" style="margin-top:6px">позиций нет — счёт пуст</div>'
+    return (f'<div class="card" style="margin-top:14px">'
+            f'<div class="k">Реальный портфель (Т-Инвестиции)</div>'
+            f'<div class="sub">счета: {html.escape(", ".join(summ.get("accounts") or ["—"]))} · '
+            f'источник: REST T-Invest API (read-only)</div>{total_html}{positions_html}</div>')
+
+
 def page_positions() -> str:
     st = _load_state() or {}
+    from app.data import tinvest
+    block = _tinvest_block() if tinvest.token() else ""
     return _shell("Позиции", "/positions",
-                  _table(st.get("positions", []), ["ticker", "entry", "stop", "target", "status"]))
+                  _table(st.get("positions", []), ["ticker", "entry", "stop", "target", "status"])
+                  + block)
 
 
 def page_journal() -> str:
@@ -940,7 +968,7 @@ def page_ai(query: str = "", ask: str = "") -> str:
                          f'<div style="margin-top:8px;white-space:pre-wrap">{html.escape(res["text"])}</div></div>')
             except brain.BrainError as exc:
                 body += (f'<div class="empty">Мозг не ответил: {html.escape(str(exc))}. '
-                         f'Сервер поднимается файлом START_BRAIN.bat.</div>')
+                         f'Мозг общий с Jarvis (порт 8090); поднимается START_BRAIN.bat.</div>')
         if query:
             hits = rag_search(query, k=5)
             if hits:
@@ -1689,6 +1717,9 @@ class Handler(BaseHTTPRequestHandler):
                                        "sources": [h.get("title", "") for h in hits]})
                 except Exception as exc:      # noqa: BLE001
                     return self._json({"ok": False, "reason": type(exc).__name__})
+            if path == "/api/tinvest/summary" and _authed(self):
+                from app.data import tinvest
+                return self._json(tinvest.summary())
             if path == "/api/ask":
                 q = (qs.get("q", [""])[0] or "").strip()
                 sym = (qs.get("symbol", [""])[0] or "").upper()
